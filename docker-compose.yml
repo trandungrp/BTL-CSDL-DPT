@@ -1,0 +1,17 @@
+# Chạy:  docker compose build
+#        docker compose run --rm cbir                                  # demo tìm 5 ảnh giống nhất
+#        docker compose run --rm cbir search.py ../anh_truy_van/anh.jpg  # ảnh của bạn
+# Lệnh sau "cbir" là script Python trong cbir_system/ kèm tham số (xem README.md).
+services:
+  cbir:
+    build: .
+    image: cbir-mon-an:latest
+    # Gắn cả thư mục dự án: mã nguồn, ảnh normalized/, CSDL và thư mục output/
+    volumes:
+      - ./:/app
+    working_dir: /app/cbir_system
+    # Trên Linux: chạy bằng UID/GID của bạn để tệp kết quả không thuộc root
+    # (export UID GID trước khi chạy; Windows/macOS dùng giá trị mặc định là được)
+    user: "${UID:-1000}:${GID:-1000}"
+    # Demo mặc định: ảnh mô phỏng tạo từ food_452 (pad_thai) – loại ảnh gốc khỏi kết quả
+    command: ["search.py", "../anh_truy_van/vi_du_food_452_moi.jpg", "--loai", "food_452"]

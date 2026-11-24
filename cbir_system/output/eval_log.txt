@@ -1,0 +1,83 @@
+Ma trận khoảng cách: 4.0s
+                                   P@1    P@5   HR@5    mAP  P@5_nhom  so_truy_van
+cau_hinh                                                                          
+A1_hsv_hist                      0.105  0.082  0.277  0.074     0.248        513.0
+A2_color_moments                 0.076  0.057  0.203  0.059     0.200        513.0
+A3_dominant_colors               0.062  0.043  0.191  0.050     0.192        513.0
+A4_ring_hist                     0.105  0.074  0.261  0.074     0.231        513.0
+B1_glcm                          0.062  0.048  0.197  0.052     0.177        513.0
+B2_lbp                           0.066  0.049  0.214  0.051     0.212        513.0
+B3_gabor                         0.060  0.044  0.175  0.050     0.173        513.0
+C1_edge_orient                   0.039  0.032  0.148  0.040     0.161        513.0
+C2_shape                         0.062  0.048  0.197  0.049     0.163        513.0
+D1_orb_bovw                      0.043  0.048  0.189  0.051     0.194        513.0
+E1_resnet50                      0.207  0.142  0.427  0.136     0.407        513.0
+Nhom A                           0.090  0.071  0.271  0.069     0.242        513.0
+Nhom B                           0.070  0.048  0.195  0.056     0.200        513.0
+Nhom C                           0.066  0.051  0.211  0.047     0.179        513.0
+Nhom D                           0.043  0.048  0.189  0.051     0.194        513.0
+Nhom E                           0.207  0.142  0.427  0.136     0.407        513.0
+A–D (deu)                        0.129  0.089  0.310  0.077     0.269        513.0
+A–E (deu)                        0.172  0.117  0.372  0.096     0.327        513.0
+E1+A1+A4+B1 (de xuat YC2)        0.218  0.154  0.458  0.140     0.399        513.0
+Toi uu (coord. search, toan bo)  0.226  0.147  0.444  0.143     0.399        513.0
+goc (pipeline day du) {'top1_tim_lai_anh_goc': 0.9875, 'P@5_loai_anh_goc': 0.18441558441558442, 'HR@5': 0.4935064935064935}
+lat ngang {'top1_tim_lai_anh_goc': 0.9875, 'P@5_loai_anh_goc': 0.18181818181818182, 'HR@5': 0.5064935064935064}
+xoay 90° {'top1_tim_lai_anh_goc': 0.975, 'P@5_loai_anh_goc': 0.17662337662337663, 'HR@5': 0.4935064935064935}
+xoay 30° {'top1_tim_lai_anh_goc': 1.0, 'P@5_loai_anh_goc': 0.18701298701298702, 'HR@5': 0.4935064935064935}
+sang +25% {'top1_tim_lai_anh_goc': 0.9875, 'P@5_loai_anh_goc': 0.1792207792207792, 'HR@5': 0.4935064935064935}
+toi -25% {'top1_tim_lai_anh_goc': 0.9875, 'P@5_loai_anh_goc': 0.1766233766233766, 'HR@5': 0.5194805194805194}
+zoom 85% {'top1_tim_lai_anh_goc': 0.9875, 'P@5_loai_anh_goc': 0.18181818181818182, 'HR@5': 0.4675324675324675}
+JPEG q=30 {'top1_tim_lai_anh_goc': 0.975, 'P@5_loai_anh_goc': 0.17142857142857143, 'HR@5': 0.45454545454545453}
+anh nho 300px {'top1_tim_lai_anh_goc': 0.975, 'P@5_loai_anh_goc': 0.16623376623376623, 'HR@5': 0.4675324675324675}
+dat tren nen 1200x900 {'top1_tim_lai_anh_goc': 0.9875, 'P@5_loai_anh_goc': 0.18181818181818182, 'HR@5': 0.4805194805194805}
+{
+ "cv": [
+  {
+   "fold_train": 0,
+   "mAP_train": 0.15500889954198702,
+   "mAP_test_tuned": 0.1291397963749441,
+   "P@5_test_tuned": 0.13953488372093023,
+   "mAP_test_E1": 0.12199823297957353,
+   "P@5_test_E1": 0.1248062015503876,
+   "mAP_test_de_xuat": 0.1303111625033272,
+   "P@5_test_de_xuat": 0.14108527131782947,
+   "weights": {
+    "A1_hsv_hist": 0.2,
+    "B1_glcm": 0.1,
+    "D1_orb_bovw": 0.2,
+    "E1_resnet50": 1.0
+   }
+  },
+  {
+   "fold_train": 1,
+   "mAP_train": 0.13367924391888855,
+   "mAP_test_tuned": 0.1494506140583986,
+   "P@5_test_tuned": 0.16549019607843138,
+   "mAP_test_E1": 0.15010797471768322,
+   "P@5_test_E1": 0.16,
+   "mAP_test_de_xuat": 0.14941955266123305,
+   "P@5_test_de_xuat": 0.16784313725490196,
+   "weights": {
+    "A4_ring_hist": 0.5,
+    "B1_glcm": 0.1,
+    "B2_lbp": 0.1,
+    "D1_orb_bovw": 0.2,
+    "E1_resnet50": 1.0
+   }
+  }
+ ],
+ "weights_tuned_all": {
+  "A1_hsv_hist": 0.2,
+  "A4_ring_hist": 0.2,
+  "C2_shape": 0.1,
+  "E1_resnet50": 1.0
+ },
+ "chon_cau_hinh": "de_xuat_YC2",
+ "timing_ms": {
+  "tien_xu_ly_ms": 226.6,
+  "dac_trung_thu_cong_ms": 597.3,
+  "resnet50_ms": 156.9,
+  "so_khop_xep_hang_ms": 6.84
+ }
+}

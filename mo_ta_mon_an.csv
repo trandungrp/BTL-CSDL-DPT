@@ -1,0 +1,90 @@
+﻿ten_mon,so_anh,nhom,do_dung,mau_chu_dao,mau_phu,do_sang,bao_hoa,mat_do_canh,do_min_glcm,phu_dia
+ca_kho_to,41,thit,bat,cam,nâu,143.746,166.305,0.133,0.523,0.564
+chao,32,mon_nuoc,bat,cam,cam,152.294,126.974,0.102,0.609,0.543
+hu_tieu,31,mon_nuoc,bat,vàng,vàng,140.887,139.642,0.136,0.564,0.573
+bun_cha,28,com,bat,vàng,vàng,145.37,146.783,0.153,0.507,0.546
+chicken_curry,20,thit,bat,nâu,cam,150.59,165.031,0.123,0.573,0.533
+pad_thai,19,com,dia,cam,cam,177.264,173.884,0.142,0.517,0.446
+canh_chua,19,mon_nuoc,bat,vàng,nâu,138.758,159.564,0.096,0.611,0.496
+bun_rieu,17,mon_nuoc,bat,cam,cam,166.369,156.398,0.13,0.53,0.505
+ramen,15,mon_nuoc,bat,vàng,vàng,167.468,143.595,0.135,0.564,0.489
+com_tam,15,com,bat,đen/rất tối,đen/rất tối,123.377,149.16,0.137,0.508,0.336
+xoi,13,com,bat,vàng,vàng,177.805,140.418,0.113,0.605,0.589
+bun_bo_hue,12,mon_nuoc,bat,cam,nâu,141.989,148.678,0.141,0.522,0.56
+seaweed_salad,11,salad_rau,bat,xanh lá,xanh lá,99.117,158.579,0.162,0.461,0.45
+huevos_rancheros,11,mon_trung,dia,trắng/kem,cam,133.91,146.574,0.126,0.584,0.47
+bibimbap,10,com,bat,nâu,vàng,162.156,142.912,0.142,0.55,0.446
+mi_quang,9,mon_nuoc,bat,cam,cam,161.6,177.679,0.157,0.554,0.684
+goi_salad,8,salad_rau,bat,xanh lá,xanh lá,158.751,158.761,0.155,0.528,0.68
+fried_rice,8,com,bat,cam,cam,156.777,172.535,0.167,0.507,0.572
+cheese_plate,8,trang_mieng,bat,cam,cam,145.775,136.252,0.078,0.661,0.406
+ceviche,7,hai_san,bat,nâu,cam,140.729,164.174,0.12,0.604,0.282
+oysters,7,hai_san,bat,cam,vàng,132.464,87.199,0.145,0.54,0.391
+steak,6,thit,bat,cam,nâu,137.489,158.838,0.153,0.518,0.442
+falafel,6,thit,bat,cam,nâu,154.165,130.727,0.146,0.511,0.361
+spaghetti_bolognese,6,mi_mi_y_kho,bat,nâu,cam,145.022,183.696,0.175,0.472,0.376
+pork_chop,6,thit,dia,nâu,nâu,132.052,131.798,0.127,0.576,0.408
+sushi,6,hai_san,bat,cam,vàng,150.84,120.322,0.123,0.564,0.47
+grilled_salmon,6,hai_san,bat,vàng,vàng,126.029,131.935,0.14,0.553,0.512
+pho,5,mon_nuoc,bat,cam,vàng,156.399,121.146,0.14,0.57,0.624
+hummus,5,thit,bat,xanh lá,đen/rất tối,119.01,187.875,0.155,0.543,0.198
+cheesecake,5,trang_mieng,dia,đen/rất tối,xám,126.115,148.244,0.109,0.599,0.498
+caesar_salad,5,salad_rau,bat,vàng,vàng,129.668,160.475,0.187,0.503,0.434
+chocolate_cake,5,trang_mieng,dia,đen/rất tối,nâu,101.401,130.058,0.139,0.62,0.384
+spaghetti_carbonara,4,hai_san,bat,cam,cam,147.404,153.929,0.2,0.474,0.521
+club_sandwich,4,banh_nuong,dia,cam,cam,159.99,158.148,0.16,0.467,0.496
+tiramisu,4,trang_mieng,dia,trắng/kem,cam,160.649,94.445,0.176,0.513,0.42
+dumplings,4,mon_nuoc,bat,cam,cam,179.468,97.276,0.117,0.598,0.378
+filet_mignon,4,thit,bat,cam,cam,145.244,153.554,0.166,0.502,0.578
+apple_pie,4,trang_mieng,dia,cam,cam,209.349,159.981,0.113,0.578,0.602
+strawberry_shortcake,4,trang_mieng,bat,đỏ,đỏ,189.185,133.122,0.137,0.56,0.366
+risotto,4,com,bat,vàng,vàng,189.932,156.162,0.16,0.598,0.357
+sashimi,4,hai_san,bat,cam,cam,192.494,118.329,0.149,0.534,0.709
+pancakes,3,trang_mieng,dia,nâu,nâu,102.562,163.212,0.172,0.513,0.445
+shrimp_and_grits,3,hai_san,bat,cam,cam,198.036,137.285,0.157,0.545,0.622
+spring_rolls,3,com,dia,cam,cam,139.816,195.276,0.128,0.534,0.406
+pizza,3,banh_nuong,dia,cam,vàng,154.646,160.392,0.154,0.503,0.709
+hot_and_sour_soup,3,mon_nuoc,bat,trắng/kem,vàng,160.772,103.766,0.145,0.529,0.575
+greek_salad,3,salad_rau,bat,cam,cam,124.507,189.969,0.145,0.565,0.452
+foie_gras,3,thit,dia,cam,cam,139.574,171.266,0.109,0.555,0.393
+chicken_wings,3,thit,bat,nâu,nâu,111.188,161.781,0.111,0.566,0.571
+banh_xeo,3,com,dia,xanh lá,cam,192.259,145.104,0.148,0.538,0.643
+caprese_salad,3,thit,bat,đen/rất tối,cam,117.593,148.099,0.102,0.648,0.565
+baby_back_ribs,3,thit,bat,cam,đỏ,117.63,147.866,0.138,0.503,0.608
+beef_carpaccio,2,thit,dia,xanh lá,nâu,78.717,169.112,0.125,0.574,0.408
+paella,2,hai_san,bat,cam,cam,145.542,211.629,0.164,0.475,0.435
+goi_cuon,2,com,bat,cam,cam,118.89,171.881,0.165,0.548,0.397
+bruschetta,2,banh_nuong,bat,vàng,cam,168.251,167.48,0.167,0.524,0.575
+chicken_quesadilla,2,thit,dia,cam,cam,161.781,159.295,0.16,0.507,0.602
+samosa,2,do_chien,bat,nâu,nâu,90.571,213.84,0.108,0.588,0.367
+tuna_tartare,2,hai_san,dia,cam,cam,109.956,173.628,0.092,0.564,0.322
+scallops,2,hai_san,bat,cam,cam,155.422,167.429,0.149,0.529,0.709
+ravioli,2,mi_mi_y_kho,bat,cam,cam,142.206,153.904,0.193,0.518,0.397
+peking_duck,2,thit,bat,cam,cam,206.646,87.645,0.096,0.615,0.671
+omelette,2,mon_trung,dia,vàng,nâu,195.02,186.04,0.121,0.539,0.304
+lobster_bisque,2,hai_san,bat,vàng,nâu,196.416,124.1,0.046,0.763,0.709
+poutine,2,mi_mi_y_kho,bat,vàng,cam,169.598,152.329,0.105,0.623,0.708
+fried_calamari,2,hai_san,bat,cam,cam,188.98,198.678,0.1,0.629,0.709
+eggs_benedict,2,mon_trung,dia,cam,vàng,149.489,129.204,0.137,0.58,0.549
+donuts,2,trang_mieng,bat,hồng,cam,152.925,129.858,0.142,0.555,0.709
+french_toast,2,trang_mieng,dia,cam,cam,155.444,168.469,0.164,0.568,0.561
+frozen_yogurt,2,trang_mieng,bat,trắng/kem,vàng,128.545,141.161,0.115,0.583,0.649
+gnocchi,2,do_chien,bat,vàng,cam,197.027,123.596,0.067,0.694,0.709
+hot_dog,2,mon_nuoc,bat,cam,trắng/kem,204.04,148.366,0.057,0.719,0.709
+macaroni_and_cheese,2,mi_mi_y_kho,bat,nâu,nâu,90.927,202.055,0.126,0.506,0.093
+carrot_cake,1,trang_mieng,dia,vàng,vàng,90.109,76.445,0.057,0.66,0.294
+bread_pudding,1,trang_mieng,dia,trắng/kem,cam,216.649,69.545,0.127,0.358,0.138
+beet_salad,1,salad_rau,dia,trắng/kem,đen/rất tối,167.501,130.357,0.154,0.514,0.33
+beignets,1,trang_mieng,bat,cam,nâu,149.066,161.24,0.104,0.625,0.709
+banh_cuon,1,com,dia,cam,cam,201.94,84.961,0.071,0.618,0.709
+baklava,1,trang_mieng,dia,nâu,xám,111.313,102.57,0.109,0.662,0.235
+chocolate_mousse,1,trang_mieng,dia,cam,cam,147.339,127.364,0.194,0.582,0.709
+french_fries,1,do_chien,bat,cam,cam,203.099,186.3,0.091,0.591,0.709
+mussels,1,hai_san,bat,nâu,cam,142.04,194.086,0.173,0.551,0.317
+ice_cream,1,trang_mieng,bat,trắng/kem,đen/rất tối,121.284,90.058,0.025,0.728,0.215
+croque_madame,1,mon_trung,dia,cam,nâu,146.529,137.966,0.157,0.561,0.371
+panna_cotta,1,trang_mieng,bat,vàng,cam,216.501,147.389,0.118,0.8,0.298
+red_velvet_cake,1,trang_mieng,bat,trắng/kem,trắng/kem,164.224,50.632,0.069,0.747,0.709
+prime_rib,1,thit,dia,cam,nâu,130.519,147.076,0.124,0.599,0.393
+takoyaki,1,do_chien,bat,cam,cam,202.088,147.978,0.17,0.452,0.351
+waffles,1,trang_mieng,dia,đen/rất tối,cam,112.236,161.138,0.191,0.675,0.325

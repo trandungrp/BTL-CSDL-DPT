@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+# tệp khóa tạm của Word khi đang mở báo cáo
+~$*.docx
+.DS_Store
+Thumbs.db

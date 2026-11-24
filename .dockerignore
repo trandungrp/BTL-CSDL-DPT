@@ -1,0 +1,3 @@
+# Ảnh Docker chỉ cần requirements.txt; dữ liệu và mã nguồn được gắn vào lúc chạy.
+*
+!requirements.txt

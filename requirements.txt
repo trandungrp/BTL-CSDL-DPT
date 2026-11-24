@@ -1,0 +1,11 @@
+# Thư viện cho hệ thống tìm kiếm ảnh món ăn (cbir_system/). Python >= 3.10.
+# Trong Docker, torch/torchvision được cài bản CPU trước (xem Dockerfile).
+numpy>=1.26
+opencv-python-headless>=4.9
+scikit-image>=0.22
+scikit-learn>=1.4
+pandas>=2.1
+matplotlib>=3.8
+python-docx>=1.1
+torch>=2.2
+torchvision>=0.17
