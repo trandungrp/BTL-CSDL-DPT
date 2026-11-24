@@ -1,9 +1,6 @@
-"""Sinh báo cáo Word cho Yêu cầu 3–4, dùng báo cáo YC1–2 làm mẫu định dạng."""
+"""Sinh báo cáo Word Phần 3–4 (dùng tệp báo cáo hiện có làm mẫu định dạng: kiểu chữ, lề, tiêu đề)."""
 from __future__ import annotations
 
-import copy
-import json
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -20,12 +17,8 @@ import features as F  # noqa: E402
 ROOT = HERE.parent
 OUT = HERE / "output"
 FIG = OUT / "figures"
-TEMPLATE = ROOT / "Bao_cao_CSDL_tim_kiem_anh_mon_an.docx"
 DEST = ROOT / "Bao_cao_YC3_YC4_trich_rut_dac_trung_va_tim_kiem.docx"
-
-REP = json.load(open(OUT / "eval_report.json", encoding="utf-8"))
-DEMO = json.load(open(OUT / "demo_summary.json", encoding="utf-8"))
-AB = REP["ablation"]
+TEMPLATE = DEST   # tệp mẫu định dạng; nội dung cũ bị xóa trước khi ghi
 
 
 def vn(x, nd=3):
@@ -189,7 +182,13 @@ class Report:
     def save(self):
         from build_report_content import MEMBERS
         cp = self.d.core_properties
-        cp.title = "Báo cáo Yêu cầu 3–4: trích rút đặc trưng, CSDL và tìm kiếm ảnh"
+        cp.title = "Báo cáo lần 2 – Phần 3–4: trích rút, lưu trữ thuộc tính và tìm kiếm ảnh món ăn"
+        for sec in self.d.sections:
+            for par in sec.header.paragraphs:
+                if par.text.strip():
+                    for r in par.runs[1:]:
+                        r.text = ""
+                    par.runs[0].text = "BTL HỆ CSDL ĐA PHƯƠNG TIỆN · NHÓM 25 · PHẦN 3–4"
         # tác giả = thành viên nhóm (bỏ giá trị kế thừa từ tệp mẫu)
         cp.author = ", ".join(ten for ten, _ in MEMBERS)
         cp.last_modified_by = cp.author
@@ -198,26 +197,10 @@ class Report:
         return DEST
 
 
-def db_facts():
-    con = sqlite3.connect(HERE / "food_features.db")
-    q = lambda s: con.execute(s).fetchall()  # noqa: E731
-    return {
-        "n_img": q("select count(*) from images")[0][0],
-        "n_feat": q("select count(*) from features")[0][0],
-        "n_dish": q("select count(*) from dishes")[0][0],
-        "n_ft": q("select count(*) from feature_types")[0][0],
-        "fallback": q("select sum(mask_fallback) from images")[0][0],
-        "food_ratio": q("select avg(food_ratio) from images")[0][0],
-        "n_orb": q("select avg(n_orb), min(n_orb) from images")[0],
-        "size_mb": (HERE / "food_features.db").stat().st_size / 1e6,
-        "configs": q("select name, weights from search_config"),
-    }
-
-
 def main():
     from build_report_content import build  # nội dung tách riêng
     R = Report()
-    build(R, REP, DEMO, db_facts(), vn, pct)
+    build(R, vn, pct)
     path = R.save()
     print("Đã lưu", path)
 

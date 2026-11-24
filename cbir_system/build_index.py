@@ -1,12 +1,16 @@
 """
-Xây dựng CSDL đặc trưng cho toàn bộ ảnh (Yêu cầu 3).
+Phần 3 – Trích rút thuộc tính cho toàn bộ 529 ảnh và lưu vào CSDL.
 
-  python build_index.py                  # dùng ../normalized, ../labels.csv, ../metadata.csv
-  python build_index.py --db food_features.db
+  python build_index.py                 # ../normalized, ../labels.csv, ../metadata.csv
+  python build_index.py --workers 4
 
-Các bước: (1) trích đặc trưng thủ công song song nhiều tiến trình; (2) huấn luyện
-từ điển ORB 200 từ và lập histogram BoVW; (3) trích ResNet-50 theo lô; (4) ghi
-SQLite; (5) tính thống kê chuẩn hóa (mean/std vector, phân bố khoảng cách cặp).
+Các bước:
+  1. Với mỗi ảnh chuẩn hóa: tách vùng món (đường tròn đĩa lấy từ metadata YC1) và tính
+     9 bộ thủ công A1–C2 cùng các mô tả ORB (song song nhiều tiến trình).
+  2. Học từ điển 200 từ thị giác từ mô tả ORB của cả kho, tính IDF, lập vector D1 TF-IDF.
+  3. Trích vector ResNet-50 (E1) theo lô.
+  4. Ghi bảng images và features; ghi bảng tham_so: từ điển ORB, IDF, z-score của các bộ
+     dùng Euclid, trung vị khoảng cách cặp của từng bộ, mAP nhóm ban đầu (Bảng 2.10).
 """
 from __future__ import annotations
 
@@ -24,17 +28,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import features as F  # noqa: E402
 from database import FeatureDB  # noqa: E402
-from engine import DEFAULT_WEIGHTS, distance_stats, pairwise, transform  # noqa: E402
+from engine import MAP_NHOM_BAO_CAO_1, median_pair, pairwise, transform  # noqa: E402
 
 ROOT = HERE.parent
-
-
-def _work(path: str):
-    img = F.read_image(path)
-    ctx = F.prepare(img, already_normalized=True)
-    feats = F.extract_handcrafted(ctx)
-    des = F.orb_descriptors(ctx)
-    return path, feats, des, ctx.mask_info
 
 
 def read_csv(path):
@@ -42,64 +38,10 @@ def read_csv(path):
         return list(csv.DictReader(f))
 
 
-def dish_groups(labels: dict, ids: list[str]) -> dict[str, str]:
-    """Nhóm chuẩn của từng món, lấy từ mo_ta_mon_an.csv (YC1).
-
-    Trong labels.csv, nhom_mon là thuộc tính của TỪNG ẢNH (cùng một món có thể mang
-    nhiều nhóm), nên bảng dishes không được lấy nhóm của một ảnh bất kỳ. Món không có
-    trong mo_ta_mon_an.csv thì lấy nhóm xuất hiện nhiều nhất trong các ảnh của món đó.
-    """
-    from collections import Counter
-    ref = {}
-    p = ROOT / "mo_ta_mon_an.csv"
-    if p.exists():
-        ref = {r["ten_mon"]: r["nhom"] for r in read_csv(p)}
-    votes: dict[str, Counter] = {}
-    for i in ids:
-        votes.setdefault(labels[i]["ten_mon"], Counter())[labels[i]["nhom_mon"]] += 1
-    return {m: ref.get(m) or c.most_common(1)[0][0] for m, c in votes.items()}
-
-
-def extract_all(paths: list[str], workers: int):
-    out = {}
-    with ProcessPoolExecutor(max_workers=workers) as ex:
-        for i, (p, feats, des, minfo) in enumerate(ex.map(_work, paths, chunksize=4), 1):
-            out[p] = (feats, des, minfo)
-            if i % 50 == 0 or i == len(paths):
-                print(f"  thủ công: {i}/{len(paths)}", flush=True)
-    return out
-
-
-def cnn_all(paths: list[str], batch: int = 16) -> np.ndarray:
-    net = F.ResNetExtractor()
-    vecs = []
-    for s in range(0, len(paths), batch):
-        imgs = [F.read_image(p) for p in paths[s:s + batch]]
-        vecs.append(net(imgs))
-        print(f"  ResNet-50: {min(s + batch, len(paths))}/{len(paths)}", flush=True)
-    return np.vstack(vecs)
-
-
-def compute_stats(db: FeatureDB, ids: list[str]):
-    """Thống kê chuẩn hóa – và trả về ma trận khoảng cách cặp (để tính σ hợp nhất)."""
-    Ds = {}
-    for n in F.FEATURE_NAMES:
-        X = db.matrix(n, ids)
-        st = {"vec_mean": X.mean(0), "vec_std": X.std(0)}
-        D = pairwise(n, transform(n, X, st))
-        mu, sd, q = distance_stats(D)
-        db.put_stats(n, st["vec_mean"], st["vec_std"], mu, sd, q)
-        Ds[n] = (D - mu) / sd
-    db.commit()
-    return Ds
-
-
-def fused_moments(Ds: dict, weights: dict) -> tuple[float, float]:
-    used = [n for n in F.FEATURE_NAMES if weights.get(n, 0) > 0]
-    wsum = sum(weights[n] for n in used)
-    Fz = sum(weights[n] * Ds[n] for n in used) / wsum
-    iu = np.triu_indices(len(Fz), 1)
-    return float(Fz[iu].mean()), float(Fz[iu].std())
+def _work(args):
+    path, plate = args
+    ctx = F.prepare(F.read_image(path), already_normalized=True, plate=plate)
+    return path, F.extract_handcrafted(ctx), F.orb_descriptors(ctx), ctx.mask_info
 
 
 def main():
@@ -111,65 +53,76 @@ def main():
 
     labels = {r["id"]: r for r in read_csv(ROOT / "labels.csv")}
     meta = {r["id"]: r for r in read_csv(ROOT / "metadata.csv")}
-    img_dir = Path(args.images)
-    paths = sorted((str(p) for p in img_dir.glob("*.jpg")),
+    paths = sorted((str(p) for p in Path(args.images).glob("*.jpg")),
                    key=lambda p: int(Path(p).stem.split("_")[1]))
     ids = [Path(p).stem for p in paths]
-    print(f"Ảnh: {len(paths)}  ->  {args.db}")
+    print(f"Ảnh: {len(paths)}  ->  {args.db}", flush=True)
 
     t0 = time.time()
-    hand = extract_all(paths, args.workers)
+    jobs = [(p, {"cx": float(meta[i]["cx"]), "cy": float(meta[i]["cy"]), "r": float(meta[i]["r"])})
+            for p, i in zip(paths, ids)]
+    hand = {}
+    with ProcessPoolExecutor(max_workers=args.workers) as ex:
+        for k, (p, feats, des, minfo) in enumerate(ex.map(_work, jobs, chunksize=4), 1):
+            hand[p] = (feats, des, minfo)
+            if k % 50 == 0 or k == len(paths):
+                print(f"  A1–C2 + ORB: {k}/{len(paths)}", flush=True)
     t1 = time.time()
-    print(f"Đặc trưng thủ công: {t1 - t0:.1f}s")
 
     codebook = F.train_codebook([hand[p][1] for p in paths], k=200)
-    bovw = {p: F.bovw_histogram(hand[p][1], codebook) for p in paths}
+    counts = np.stack([F.bovw_counts(hand[p][1], codebook) for p in paths])
+    idf = F.compute_idf(counts)
+    D1 = np.stack([F.bovw_tfidf(c, idf) for c in counts])
     t2 = time.time()
-    print(f"Từ điển ORB + BoVW: {t2 - t1:.1f}s")
 
-    E = cnn_all(paths)
+    net = F.ResNetExtractor()
+    E = []
+    for s in range(0, len(paths), 16):
+        E.append(net([F.read_image(p) for p in paths[s:s + 16]]))
+        print(f"  ResNet-50: {min(s + 16, len(paths))}/{len(paths)}", flush=True)
+    E = np.vstack(E)
     t3 = time.time()
-    print(f"ResNet-50: {t3 - t2:.1f}s")
 
     db = FeatureDB(args.db)
     db.create(reset=True)
-    # bảng dishes
-    counts = {}
-    for i in ids:
-        counts[labels[i]["ten_mon"]] = counts.get(labels[i]["ten_mon"], 0) + 1
-    for mon, nhom in dish_groups(labels, ids).items():
-        db.upsert_dish(mon, nhom, counts[mon])
     for k, (p, iid) in enumerate(zip(paths, ids)):
         feats, des, minfo = hand[p]
-        lb, md = labels[iid], meta.get(iid, {})
-        db.upsert_image({
-            "id": iid, "file_path": os.path.relpath(p, ROOT).replace("\\", "/"),
-            "ten_mon": lb["ten_mon"], "nhom_mon": lb["nhom_mon"], "do_dung": lb["do_dung"],
-            "clip_conf": float(lb["clip_conf"]), "status": md.get("status"),
-            "width": F.SIZE, "height": F.SIZE, "food_ratio": minfo["food_ratio"],
-            "mask_fallback": int(minfo["mask_fallback"]), "n_orb": int(len(des)),
+        row = {**meta[iid], **labels[iid]}
+        row.update({
+            "file_path": os.path.relpath(p, ROOT).replace("\\", "/"),
+            # bốn thuộc tính tính lại cùng mặt nạ vùng món của Phần 3
+            "food_ratio": minfo["food_ratio"], "vanh_bat": minfo["vanh_bat"],
+            "edge_density": minfo["edge_density"], "mask_fallback": int(minfo["mask_fallback"]),
         })
-        for n, v in feats.items():
-            db.put_feature(iid, n, v)
-        db.put_feature(iid, "D1_orb_bovw", bovw[p])
-        db.put_feature(iid, "E1_resnet50", E[k])
-    db.put_codebook("orb_bovw_200", codebook)
-    db.set_info("so_anh", len(ids))
-    db.set_info("tong_so_chieu", sum(F.FEATURE_DIM.values()))
-    db.set_info("ngay_tao", time.strftime("%Y-%m-%d %H:%M:%S"))
-    db.set_info("thu_muc_anh", os.path.relpath(img_dir, ROOT))
+        db.put_image(row)
+        feats["D1_orb_bovw"] = D1[k]
+        feats["E1_resnet50"] = E[k]
+        for n in F.FEATURE_NAMES:
+            db.put_feature(iid, n, F.FEATURE_METRIC[n], feats[n])
     db.commit()
 
-    Ds = compute_stats(db, ids)
-    w = dict(DEFAULT_WEIGHTS)
-    w["_fused_mean"], w["_fused_std"] = fused_moments(Ds, w)
-    db.put_config("default", w, "E1 + A1 + A4 + B1 (chọn thủ công theo hướng YC2)")
+    db.put_array("orb_codebook", codebook, "Từ điển 200 từ thị giác ORB (200 × 256 bit)")
+    db.put_array("orb_idf", idf, "IDF của 200 từ: log((1+N)/(1+df)) + 1")
+    for n in F.FEATURE_NAMES:
+        X = db.matrix(n, ids)
+        zm = zs = None
+        if F.FEATURE_METRIC[n] == "euclid":
+            zm, zs = X.mean(0), X.std(0)
+            db.put_array(f"zscore_mean:{n}", zm, "trung bình từng chiều (z-score)")
+            db.put_array(f"zscore_std:{n}", zs, "độ lệch chuẩn từng chiều (z-score)")
+        med = median_pair(pairwise(n, transform(n, X, zm, zs)))
+        db.put_array(f"trung_vi:{n}", [med], "trung vị khoảng cách mọi cặp ảnh trong CSDL")
+    db.put_json("map_nhom", MAP_NHOM_BAO_CAO_1,
+                "mAP từng nhóm dùng tính trọng số (mặc định: Bảng 2.10; evaluate.py ghi đè)")
+    db.put_json("thong_tin", {"so_anh": len(ids), "tong_so_chieu": sum(F.FEATURE_DIM.values()),
+                              "ngay_tao": time.strftime("%Y-%m-%d %H:%M:%S"),
+                              "thoi_gian_s": {"A1_C2_ORB": round(t1 - t0, 1),
+                                              "tu_dien_D1": round(t2 - t1, 1),
+                                              "E1": round(t3 - t2, 1)}})
     db.commit()
-    np.savez_compressed(HERE / "output" / "features_v2.npz", ids=np.array(ids),
-                        **{n: db.matrix(n, ids).astype(np.float32) for n in F.FEATURE_NAMES})
-    print(f"Hoàn tất trong {time.time() - t0:.1f}s; DB = {os.path.getsize(args.db)/1e6:.1f} MB")
+    print(f"Hoàn tất {time.time() - t0:.0f}s (A–C+ORB {t1 - t0:.0f}s, D1 {t2 - t1:.0f}s, "
+          f"E1 {t3 - t2:.0f}s); CSDL {os.path.getsize(args.db) / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":
-    (HERE / "output").mkdir(exist_ok=True)
     main()

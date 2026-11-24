@@ -1,259 +1,196 @@
 """
-Đánh giá hệ thống tìm kiếm (Yêu cầu 4c).
+Phần 4 – Đánh giá hệ thống tìm kiếm theo đúng giao thức mục 2.6 báo cáo lần 1.
 
-1. Leave-one-out (LOO): mỗi ảnh làm truy vấn, CSDL = 528 ảnh còn lại; ảnh liên quan =
-   cùng nhãn món (ten_mon). Độ đo: P@5, HR@5 (ít nhất 1 ảnh đúng trong top-5), mAP,
-   P@5 theo nhóm món (nhom_mon).
-2. Ablation từng họ / nhóm / tổ hợp; chọn trọng số bằng tìm kiếm tọa độ với
-   kiểm định chéo 2-fold (tối ưu trên nửa này, đo trên nửa kia).
-3. Kiểm thử đầu-cuối với "ảnh mới": ảnh truy vấn bị biến đổi (xoay, lật, đổi sáng,
-   zoom, nén JPEG, đặt lên nền lớn hơn...) rồi đi qua toàn bộ pipeline chuẩn hóa +
-   trích đặc trưng; đo tỉ lệ tìm lại đúng ảnh gốc (top-1) và P@5 khi loại ảnh gốc.
-4. Đối chiếu đặc trưng tái triển khai với features.npz của pipeline cũ.
+Giao thức (tái lập chính xác Bảng 2.10 từ features.npz – xem tai_lap_bang_2_10.csv):
+  • Tập đánh giá: các món có từ 5 ảnh trở lên (402 ảnh, 32 món) – ở tập này mức ngẫu
+    nhiên của P@K đúng bằng 0,045 như báo cáo nêu.
+  • Mỗi ảnh lần lượt làm truy vấn, xếp hạng các ảnh còn lại của tập theo khoảng cách;
+    kết quả đúng nếu cùng món (ten_mon).
+  • Chỉ số: P@5, P@10, mAP, kNN acc (bỏ phiếu đa số của 5 ảnh gần nhất) và tỉ số khoảng
+    cách trung bình trong lớp / giữa lớp (càng nhỏ càng tốt).
+  • 21 cấu hình: 11 bộ riêng lẻ, 5 nhóm, A+B, A+B+C, A+B+C+D đều / có trọng số, A–D + E.
+  • Giá trị thông tin từng bộ thủ công: Fisher score TB/max và Mutual Information TB.
+
+  python evaluate.py
 """
 from __future__ import annotations
 
+import csv
 import json
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
-import cv2
 import numpy as np
-import pandas as pd
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import features as F  # noqa: E402
-from build_index import fused_moments  # noqa: E402
-from engine import SearchEngine, pairwise, transform  # noqa: E402
+from database import FeatureDB  # noqa: E402
+from engine import (CHANCE, CONFIGS, config_distance, group_weights, median_pair,  # noqa: E402
+                    pairwise, transform)
 
 ROOT = HERE.parent
 OUT = HERE / "output"
-OUT.mkdir(exist_ok=True)
-DB = HERE / "food_features.db"
-GROUPS = {g: [n for n in F.FEATURE_NAMES if F.FEATURE_GROUP[n] == g] for g in "ABCDE"}
+GROUP_CFG = {"A": "A_mau", "B": "B_ket_cau", "C": "C_hinh_dang", "D": "D_cuc_bo", "E": "E_cnn"}
 
 
-# ---------------------------------------------------------------------------
-def metrics_from_D(D: np.ndarray, labels: np.ndarray, groups: np.ndarray,
-                   q_idx: np.ndarray | None = None, k: int = 5) -> dict:
-    """D: n×n khoảng cách hợp nhất. LOO – bỏ chính ảnh truy vấn."""
-    n = len(D)
+def read_csv(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return list(csv.DictReader(f))
+
+
+def eval_subset(labels: np.ndarray, min_images: int = 5) -> np.ndarray:
+    _, inv, cnt = np.unique(labels, return_inverse=True, return_counts=True)
+    return np.where(cnt[inv] >= min_images)[0]
+
+
+def chance_level(y: np.ndarray) -> float:
+    _, inv, cnt = np.unique(y, return_inverse=True, return_counts=True)
+    return float(((cnt[inv] - 1) / (len(y) - 1)).mean())
+
+
+def metrics(D: np.ndarray, y: np.ndarray) -> dict:
+    """D: ma trận khoảng cách trên tập đánh giá; y: nhãn món."""
+    n = len(y)
     D = D.copy()
     np.fill_diagonal(D, np.inf)
-    counts = pd.Series(labels).value_counts()
-    valid = np.array([counts[l] > 1 for l in labels])
-    q_idx = np.arange(n) if q_idx is None else q_idx
-    q_idx = q_idx[valid[q_idx]]
-    order = np.argsort(D[q_idx], axis=1, kind="stable")[:, :-1]      # bỏ chính nó (inf)
-    rel = labels[order] == labels[q_idx][:, None]
-    relg = groups[order[:, :k]] == groups[q_idx][:, None]
-    nrel = rel.sum(1)
-    cum = np.cumsum(rel, 1)
-    prec = cum / np.arange(1, rel.shape[1] + 1)
-    ap = (prec * rel).sum(1) / np.maximum(nrel, 1)
-    return {"P@1": rel[:, 0].mean(), "P@5": rel[:, :k].mean(), "HR@5": rel[:, :k].any(1).mean(),
-            "mAP": ap.mean(), "P@5_nhom": relg.mean(), "so_truy_van": len(q_idx),
-            "_ap": ap, "_q": q_idx}
+    order = np.argsort(D, axis=1, kind="stable")[:, :n - 1]
+    rel = y[order] == y[:, None]
+    n_rel = rel.sum(1)
+    ap = (np.cumsum(rel, 1) / np.arange(1, n) * rel).sum(1) / n_rel
+    knn = np.mean([Counter(y[order[i, :5]]).most_common(1)[0][0] == y[i] for i in range(n)])
+    np.fill_diagonal(D, np.nan)
+    same = y[:, None] == y[None, :]
+    np.fill_diagonal(same, False)
+    diff = y[:, None] != y[None, :]
+    return {"P5": float(rel[:, :5].mean()), "P10": float(rel[:, :10].mean()),
+            "mAP": float(ap.mean()), "kNN_acc": float(knn),
+            "trong/giua": float(np.nanmean(D[same]) / np.nanmean(D[diff])),
+            "_ap": ap}
 
 
-def fuse(Z: dict, w: dict) -> np.ndarray:
-    used = [n for n in F.FEATURE_NAMES if w.get(n, 0) > 0]
-    return sum(w[n] * Z[n] for n in used) / sum(w[n] for n in used)
+def normalized_distances(mats: dict) -> dict:
+    """Khoảng cách từng bộ trên toàn bộ ảnh, chia trung vị khoảng cách cặp."""
+    nd = {}
+    for n, X in mats.items():
+        zm = zs = None
+        if F.FEATURE_METRIC[n] == "euclid":
+            zm, zs = X.mean(0), X.std(0)
+        D = pairwise(n, transform(n, X, zm, zs))
+        nd[n] = D / median_pair(D)
+    return nd
 
 
-def coord_search(Z, labels, groups, q_idx, init, grid=(0, .1, .2, .35, .5, .75, 1, 1.5),
-                 passes=2):
-    w = dict(init)
-    best = metrics_from_D(fuse(Z, w), labels, groups, q_idx)["mAP"]
-    for _ in range(passes):
-        for n in F.FEATURE_NAMES:
-            if n == "E1_resnet50":
-                continue
-            for g in grid:
-                cand = {**w, n: g}
-                m = metrics_from_D(fuse(Z, cand), labels, groups, q_idx)["mAP"]
-                if m > best + 1e-6:
-                    best, w = m, cand
-    return w, best
+def ablation(nd_full: dict, sub: np.ndarray, y: np.ndarray) -> tuple[dict, dict, dict]:
+    nd = {n: D[np.ix_(sub, sub)] for n, D in nd_full.items()}
+    res = {}
+    singles = [c for c, (kind, arg) in CONFIGS.items()
+               if kind == "feat" or (kind == "groups" and len(arg) == 1)]
+    for cfg in singles:            # bộ riêng lẻ và từng nhóm trước (để có mAP nhóm)
+        res[cfg] = metrics(config_distance(nd, cfg, {}), y)
+    map_nhom = {g: res[c]["mAP"] for g, c in GROUP_CFG.items()}
+    w = group_weights(map_nhom)
+    for cfg in CONFIGS:
+        if cfg not in res:
+            res[cfg] = metrics(config_distance(nd, cfg, w), y)
+    return {c: res[c] for c in CONFIGS}, map_nhom, w
 
 
-# ---------------------------------------------------------------------------
-TRANSFORMS = {
-    "goc (pipeline day du)": lambda im: im,
-    "lat ngang": lambda im: cv2.flip(im, 1),
-    "xoay 90°": lambda im: cv2.rotate(im, cv2.ROTATE_90_CLOCKWISE),
-    "xoay 30°": lambda im: cv2.warpAffine(im, cv2.getRotationMatrix2D((420, 420), 30, 1.0),
-                                          (840, 840), borderMode=cv2.BORDER_REFLECT),
-    "sang +25%": lambda im: cv2.convertScaleAbs(im, alpha=1.25, beta=0),
-    "toi -25%": lambda im: cv2.convertScaleAbs(im, alpha=0.75, beta=0),
-    "zoom 85%": lambda im: cv2.resize(im[63:777, 63:777], (840, 840)),
-    "JPEG q=30": lambda im: cv2.imdecode(cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY,
-                                                                   30])[1], 1),
-    "anh nho 300px": lambda im: cv2.resize(im, (300, 300), interpolation=cv2.INTER_AREA),
-    "dat tren nen 1200x900": lambda im: _on_canvas(im),
-}
+def information_value(mats: dict, sub: np.ndarray, y: np.ndarray) -> dict:
+    """Fisher score (phương sai giữa lớp / trong lớp) và Mutual Information từng chiều."""
+    from sklearn.feature_selection import mutual_info_classif
+    cls, inv = np.unique(y, return_inverse=True)
+    out = {}
+    for n in F.FEATURE_NAMES[:-1]:
+        X = mats[n][sub]
+        mu = X.mean(0)
+        nb = np.bincount(inv).astype(float)
+        mk = np.stack([X[inv == k].mean(0) for k in range(len(cls))])
+        vk = np.stack([X[inv == k].var(0) for k in range(len(cls))])
+        fisher = (nb[:, None] * (mk - mu) ** 2).sum(0) / ((nb[:, None] * vk).sum(0) + 1e-12)
+        mi = mutual_info_classif(X, inv, random_state=0)
+        out[n] = {"so_chieu": X.shape[1], "fisher_TB": float(fisher.mean()),
+                  "fisher_max": float(fisher.max()), "MI_TB": float(mi.mean())}
+    return out
 
 
-def _on_canvas(im):
-    bg = np.full((900, 1200, 3), (60, 90, 120), np.uint8)
-    noise = np.random.default_rng(1).integers(0, 25, bg.shape, dtype=np.uint8)
-    bg = cv2.add(bg, noise)
-    small = cv2.resize(im, (700, 700))
-    y0, x0 = 100, 330
-    disk = F._disk(700, 1.0)
-    bg[y0:y0 + 700, x0:x0 + 700][disk] = small[disk]
-    return bg
+def save_table(path: Path, res: dict):
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["cau_hinh", "P5", "P10", "mAP", "kNN_acc", "trong/giua"])
+        for k, v in res.items():
+            w.writerow([k] + [round(v[m], 3) for m in ("P5", "P10", "mAP", "kNN_acc", "trong/giua")])
 
 
-# ---------------------------------------------------------------------------
 def main():
-    eng = SearchEngine(str(DB), load_cnn=True)
-    ids = eng.ids
-    labels = np.array([eng.meta[i]["ten_mon"] for i in ids])
-    groups = np.array([eng.meta[i]["nhom_mon"] for i in ids])
-    report = {}
-
-    # ---------- ma trận khoảng cách chuẩn hóa z ----------
     t0 = time.time()
-    Z = {}
-    for n in F.FEATURE_NAMES:
-        st = eng.stats[n]
-        Z[n] = (pairwise(n, eng.T[n]) - st["dist_mean"]) / st["dist_std"]
-    print(f"Ma trận khoảng cách: {time.time() - t0:.1f}s")
+    OUT.mkdir(exist_ok=True)
+    labels = {r["id"]: r["ten_mon"] for r in read_csv(ROOT / "labels.csv")}
 
-    # ---------- ablation ----------
-    rows = {}
-    for n in F.FEATURE_NAMES:
-        rows[n] = metrics_from_D(Z[n], labels, groups)
-    for g, names in GROUPS.items():
-        rows[f"Nhom {g}"] = metrics_from_D(fuse(Z, {n: 1 for n in names}), labels, groups)
-    hand = [n for n in F.FEATURE_NAMES if n != "E1_resnet50"]
-    rows["A–D (deu)"] = metrics_from_D(fuse(Z, {n: 1 for n in hand}), labels, groups)
-    rows["A–E (deu)"] = metrics_from_D(fuse(Z, {n: 1 for n in F.FEATURE_NAMES}), labels, groups)
-    w_rec = {"E1_resnet50": 4.0, "A1_hsv_hist": 1.0, "A4_ring_hist": 1.0, "B1_glcm": 0.5}
-    rows["E1+A1+A4+B1 (de xuat YC2)"] = metrics_from_D(fuse(Z, w_rec), labels, groups)
+    # ---------- (1) tái lập Bảng 2.10 từ vector của báo cáo lần 1 ----------
+    z = np.load(ROOT / "features.npz", allow_pickle=True)
+    ids_old = [str(i) for i in z["ids"]]
+    y_old = np.array([labels[i] for i in ids_old])
+    sub_old = eval_subset(y_old)
+    nd_old = normalized_distances({n: z[n].astype(np.float64) for n in F.FEATURE_NAMES})
+    res_old, map_old, w_old = ablation(nd_old, sub_old, y_old[sub_old])
+    save_table(OUT / "tai_lap_bang_2_10.csv", res_old)
+    bang_2_10 = {r[""]: r for r in read_csv(ROOT / "ablation.csv")}
+    max_diff = 0.0
+    cmp_rows = []
+    for (k, v), (k2, r) in zip(res_old.items(), bang_2_10.items()):
+        d = {m: abs(round(v[m], 3) - float(r[mm])) for m, mm in
+             (("P5", "P5"), ("P10", "P10"), ("mAP", "mAP"), ("kNN_acc", "kNN_acc"),
+              ("trong/giua", "trong/giua"))}
+        max_diff = max(max_diff, *d.values())
+        cmp_rows.append({"cau_hinh": k, "bang_2_10": k2, **{m: round(x, 3) for m, x in d.items()}})
+    print(f"Tái lập Bảng 2.10: chênh lệch lớn nhất {max_diff:.3f}", flush=True)
 
-    # ---------- chọn trọng số: CV 2-fold ----------
-    rng = np.random.default_rng(42)
-    perm = rng.permutation(len(ids))
-    folds = [np.sort(perm[: len(ids) // 2]), np.sort(perm[len(ids) // 2:])]
-    init = {n: 0.0 for n in F.FEATURE_NAMES}
-    init["E1_resnet50"] = 1.0
-    cv = []
-    for a, b in ((0, 1), (1, 0)):
-        w, m_tr = coord_search(Z, labels, groups, folds[a], init)
-        te = metrics_from_D(fuse(Z, w), labels, groups, folds[b])
-        te_base = metrics_from_D(Z["E1_resnet50"], labels, groups, folds[b])
-        te_rec = metrics_from_D(fuse(Z, w_rec), labels, groups, folds[b])
-        cv.append({"fold_train": a, "mAP_train": m_tr, "mAP_test_tuned": te["mAP"],
-                   "P@5_test_tuned": te["P@5"], "mAP_test_E1": te_base["mAP"],
-                   "P@5_test_E1": te_base["P@5"], "mAP_test_de_xuat": te_rec["mAP"],
-                   "P@5_test_de_xuat": te_rec["P@5"],
-                   "weights": {k: v for k, v in w.items() if v > 0}})
-    report["cv"] = cv
-    w_all, _ = coord_search(Z, labels, groups, np.arange(len(ids)), init)
-    rows["Toi uu (coord. search, toan bo)"] = metrics_from_D(fuse(Z, w_all), labels, groups)
-    report["weights_tuned_all"] = {k: v for k, v in w_all.items() if v > 0}
+    # ---------- (2) đánh giá CSDL của Phần 3 ----------
+    db = FeatureDB(HERE / "food_features.db")
+    ids = db.image_ids()
+    y = np.array([labels[i] for i in ids])
+    sub = eval_subset(y)
+    mats = {n: db.matrix(n, ids) for n in F.FEATURE_NAMES}
+    nd = normalized_distances(mats)
+    res, map_nhom, w = ablation(nd, sub, y[sub])
+    save_table(OUT / "danh_gia_21_cau_hinh.csv", res)
+    db.put_json("map_nhom", map_nhom, "mAP từng nhóm đo bằng evaluate.py trên CSDL Phần 3")
+    db.commit()
+    info = information_value(mats, sub, y[sub])
+    for n in info:
+        info[n]["mAP"] = res[n]["mAP"]
+        info[n]["trong/giua"] = res[n]["trong/giua"]
 
-    # chọn cấu hình mặc định: đề xuất YC2 nếu CV không cho thấy tối ưu tốt hơn rõ rệt
-    gain = np.mean([c["mAP_test_tuned"] - c["mAP_test_de_xuat"] for c in cv])
-    chosen = w_all if gain > 0.005 else w_rec
-    report["chon_cau_hinh"] = "tuned" if chosen is w_all else "de_xuat_YC2"
-    report["cv_gain_tuned_vs_de_xuat"] = gain
-    Dn = {n: Z[n] for n in F.FEATURE_NAMES}
-    for name, w in (("default", chosen), ("tuned", w_all), ("de_xuat_yc2", w_rec),
-                    ("chi_resnet", {"E1_resnet50": 1.0}),
-                    ("thu_cong_A_D", {n: 1.0 for n in hand})):
-        ww = {n: float(w.get(n, 0.0)) for n in F.FEATURE_NAMES}
-        ww["_fused_mean"], ww["_fused_std"] = fused_moments(Dn, ww)
-        eng.db.put_config(name, ww, "")
-    eng.db.commit()
-    eng.weights = eng.db.config("default")
+    # AP theo món cho cấu hình mặc định và E1
+    ys = y[sub]
+    ap_mon = {}
+    for cfg in ("A–D + E", "E1_resnet50"):
+        ap = res[cfg]["_ap"]
+        ap_mon[cfg] = {m: float(ap[ys == m].mean()) for m in sorted(set(ys))}
 
-    df = pd.DataFrame({k: {m: v for m, v in r.items() if not m.startswith("_")}
-                       for k, r in rows.items()}).T
-    df.index.name = "cau_hinh"
-    df.round(4).to_csv(OUT / "ablation_v2.csv", encoding="utf-8-sig")
-    print(df.round(3).to_string())
-
-    # ---------- theo lớp ----------
-    best = metrics_from_D(fuse(Z, {n: eng.weights[n] for n in F.FEATURE_NAMES}), labels, groups)
-    per = pd.DataFrame({"ten_mon": labels[best["_q"]], "AP": best["_ap"]})
-    cls = per.groupby("ten_mon")["AP"].agg(["mean", "count"]).sort_values("mean", ascending=False)
-    cls.round(3).to_csv(OUT / "ap_theo_mon.csv", encoding="utf-8-sig")
-    report["lop_tot"] = cls.head(8).round(3).reset_index().values.tolist()
-    report["lop_kem"] = cls[cls["count"] >= 5].tail(8).round(3).reset_index().values.tolist()
-
-    # P@k curve
-    Dd = fuse(Z, {n: eng.weights[n] for n in F.FEATURE_NAMES}).copy()
-    curves = {}
-    for nm, DD in (("He thong (default)", Dd), ("E1 ResNet-50", Z["E1_resnet50"]),
-                   ("A1 HSV", Z["A1_hsv_hist"]), ("A–D (deu)", fuse(Z, {n: 1 for n in hand}))):
-        DD = DD.copy()
-        np.fill_diagonal(DD, np.inf)
-        cnt = pd.Series(labels).value_counts()
-        q = np.array([cnt[l] > 1 for l in labels])
-        order = np.argsort(DD[q], 1)[:, :20]
-        rel = labels[order] == labels[q][:, None]
-        curves[nm] = (np.cumsum(rel, 1) / np.arange(1, 21)).mean(0).tolist()
-    report["pk_curves"] = curves
-
-    # ---------- đối chiếu với features.npz cũ ----------
-    old = np.load(ROOT / "features.npz", allow_pickle=True)
-    oid = list(old["ids"])
-    idx = [oid.index(i) for i in ids]
-    iu = np.triu_indices(len(ids), 1)
-    comp = {}
-    for n in F.FEATURE_NAMES:
-        Xo = old[n][idx].astype(np.float64)
-        st = {"vec_mean": Xo.mean(0), "vec_std": Xo.std(0)}
-        Do = pairwise(n, transform(n, Xo, st))
-        r = np.corrcoef(Do[iu], Z[n][iu])[0, 1]
-        mo = metrics_from_D(Do, labels, groups)
-        comp[n] = {"tuong_quan_khoang_cach": r, "mAP_cu": mo["mAP"], "mAP_moi": rows[n]["mAP"]}
-    pd.DataFrame(comp).T.round(3).to_csv(OUT / "doi_chieu_dac_trung_cu.csv", encoding="utf-8-sig")
-    report["doi_chieu"] = comp
-
-    # ---------- kiểm thử đầu-cuối với ảnh biến đổi ----------
-    sample = rng.choice(len(ids), 80, replace=False)
-    rob = {}
-    timings = []
-    for tname, fn in TRANSFORMS.items():
-        top1_self, p5, hr5 = [], [], []
-        for i in sample:
-            iid = ids[i]
-            img = fn(F.read_image(str(ROOT / eng.meta[iid]["file_path"])))
-            ctx, feats, _, tm = eng.extract(img, already_normalized=False)
-            timings.append(tm)
-            res_in, det = eng.rank(feats, top_k=5)
-            top1_self.append(res_in[0]["id"] == iid)
-            res_ex, _ = eng.rank(feats, top_k=5, exclude={iid})
-            if (labels == labels[i]).sum() > 1:
-                hits = [r["ten_mon"] == labels[i] for r in res_ex]
-                p5.append(np.mean(hits))
-                hr5.append(any(hits))
-        rob[tname] = {"top1_tim_lai_anh_goc": float(np.mean(top1_self)),
-                      "P@5_loai_anh_goc": float(np.mean(p5)), "HR@5": float(np.mean(hr5))}
-        print(tname, rob[tname], flush=True)
-    pd.DataFrame(rob).T.round(3).to_csv(OUT / "robustness.csv", encoding="utf-8-sig")
-    report["robustness"] = rob
-    tdf = pd.DataFrame(timings)
-    report["timing_ms"] = tdf.mean().round(1).to_dict()
-
-    # thời gian xếp hạng
-    q = eng.raw
-    t = time.perf_counter()
-    for i in range(50):
-        eng.rank({n: q[n][i] for n in F.FEATURE_NAMES})
-    report["timing_ms"]["so_khop_xep_hang_ms"] = round((time.perf_counter() - t) / 50 * 1e3, 2)
-    report["ablation"] = df.round(4).to_dict(orient="index")
+    rep = {
+        "giao_thuc": {"so_anh_danh_gia": int(len(sub)), "so_mon": int(len(set(ys))),
+                      "so_anh_csdl": len(ids), "muc_ngau_nhien": chance_level(ys)},
+        "tai_lap_bang_2_10": {"chenh_lech_lon_nhat": max_diff, "so_sanh": cmp_rows,
+                              "map_nhom": map_old, "trong_so": w_old},
+        "ket_qua": {k: {m: v[m] for m in ("P5", "P10", "mAP", "kNN_acc", "trong/giua")}
+                    for k, v in res.items()},
+        "ket_qua_bao_cao_1": {k: {m: v[m] for m in ("P5", "P10", "mAP", "kNN_acc", "trong/giua")}
+                              for k, v in res_old.items()},
+        "map_nhom": map_nhom, "trong_so_nhom": w, "gia_tri_thong_tin": info,
+        "ap_theo_mon": ap_mon, "thoi_gian_s": round(time.time() - t0, 1),
+    }
     with open(OUT / "eval_report.json", "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=1, default=float)
-    print(json.dumps({k: report[k] for k in ("cv", "weights_tuned_all", "chon_cau_hinh",
-                                             "timing_ms")}, ensure_ascii=False, indent=1,
-                     default=float))
+        json.dump(rep, f, ensure_ascii=False, indent=1)
+    print(f"Đánh giá {len(sub)} ảnh / {len(set(ys))} món, mức ngẫu nhiên {chance_level(ys):.4f}")
+    for k, v in res.items():
+        print(f"  {k:<24} P@5 {v['P5']:.3f}  P@10 {v['P10']:.3f}  mAP {v['mAP']:.3f}  "
+              f"kNN {v['kNN_acc']:.3f}  trong/giữa {v['trong/giua']:.3f}")
+    print(f"Trọng số nhóm (mAP − {CHANCE}): " + ", ".join(f"{g}={x:.3f}" for g, x in w.items()))
+    print(f"Xong trong {time.time() - t0:.0f}s")
 
 
 if __name__ == "__main__":

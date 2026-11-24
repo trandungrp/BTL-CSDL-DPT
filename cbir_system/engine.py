@@ -1,177 +1,199 @@
 """
-Bộ máy tìm kiếm ảnh tương đồng (Yêu cầu 4).
+Phần 4 – Bộ máy tìm kiếm ảnh món ăn, dùng đúng cách so khớp của báo cáo lần 1.
 
-Khối xử lý:
-  [1] Tiền xử lý & chuẩn hóa bố cục ảnh truy vấn       (features.prepare)
-  [2] Trích 11 họ đặc trưng                             (features.*, ResNet, BoVW)
-  [3] Chuẩn hóa vector theo thống kê CSDL               (z-score / L2)
-  [4] Tính khoảng cách từng họ tới toàn bộ CSDL         (chi2 / euclid / cosine)
-  [5] Chuẩn hóa khoảng cách & hợp nhất có trọng số      (z-score khoảng cách)
-  [6] Đổi sang độ tương đồng, xếp hạng, trả top-K
+Cách so khớp đã cho ra Bảng 2.10 (mục 2.6) – tái lập chính xác bằng evaluate.py:
+  1. Khoảng cách từng bộ thuộc tính theo độ đo lưu trong cột `metric` của food_cbir.db:
+       chi2   – χ² = ½ Σ (x − y)² / (x + y)       cho histogram A1, A4, B2, C1, D1
+       euclid – Euclid trên giá trị z-score       cho vector thống kê A2, A3, B1, B3, C2
+       cosine – 1 − cos(x, y)                     cho vector học sâu E1
+  2. Chia khoảng cách của mỗi bộ cho trung vị khoảng cách mọi cặp ảnh trong CSDL, để các
+     bộ có cùng thang đo.
+  3. Khoảng cách một NHÓM (A, B, C, D, E) = trung bình khoảng cách các bộ trong nhóm.
+  4. Tổ hợp nhiều nhóm:
+       “đều”          – trung bình khoảng cách các nhóm,
+       “có trọng số”  – trung bình có trọng số, trọng số nhóm = mAP của nhóm − mức ngẫu
+                        nhiên (0,045),
+       “A–D + E”      – trung bình của khoảng cách A–D có trọng số và khoảng cách E.
+  5. Xếp hạng ảnh trong CSDL theo khoảng cách tăng dần (độ tương đồng giảm dần), trả về
+     5 ảnh đầu.
 """
 from __future__ import annotations
 
 import time
-from math import erf, sqrt
 
 import numpy as np
 
 import features as F
 from database import FeatureDB
 
-EPS = 1e-10
+EPS_CHI2 = 1e-10
+EPS_STD = 1e-8
+CHANCE = 0.045   # mức ngẫu nhiên của giao thức đánh giá (mục 2.6)
+
+# mAP từng nhóm ở Bảng 2.10 báo cáo lần 1 – dùng khi CSDL chưa có kết quả đánh giá mới
+MAP_NHOM_BAO_CAO_1 = {"A": 0.090, "B": 0.076, "C": 0.065, "D": 0.069, "E": 0.153}
+
+# 21 cấu hình thuộc tính của Bảng 2.10
+CONFIGS: dict[str, tuple] = {n: ("feat", n) for n in F.FEATURE_NAMES}
+CONFIGS.update({
+    "A_mau": ("groups", "A"), "B_ket_cau": ("groups", "B"), "C_hinh_dang": ("groups", "C"),
+    "D_cuc_bo": ("groups", "D"), "E_cnn": ("groups", "E"),
+    "A+B": ("groups", "AB"), "A+B+C": ("groups", "ABC"),
+    "A+B+C+D (đều)": ("groups", "ABCD"),
+    "A+B+C+D (có trọng số)": ("weighted", "ABCD"),
+    "A–D + E": ("hybrid", None),
+})
+DEFAULT_CONFIG = "A–D + E"      # dùng đủ 11 bộ thuộc tính của Phần 2
+
+
+def config_features(cfg: str) -> list[str]:
+    kind, arg = CONFIGS[cfg]
+    if kind == "feat":
+        return [arg]
+    groups = "ABCDE" if kind == "hybrid" else arg
+    return [f for g in groups for f in F.GROUPS[g]]
+
+
+def group_weights(map_nhom: dict) -> dict:
+    """Trọng số nhóm = mAP của nhóm − mức ngẫu nhiên (không âm)."""
+    return {g: max(map_nhom[g] - CHANCE, 0.0) for g in "ABCD"}
 
 
 # ---------------------------------------------------------------------------
-# Độ đo khoảng cách
+# Khoảng cách từng bộ thuộc tính
 # ---------------------------------------------------------------------------
-def chi2_dist(q: np.ndarray, M: np.ndarray) -> np.ndarray:
-    """χ² = ½ Σ (q-x)² / (q+x)  – cho histogram chuẩn hóa."""
-    return 0.5 * (((M - q) ** 2) / (M + q + EPS)).sum(axis=1)
-
-
-def euclid_dist(q, M):
-    return np.sqrt(((M - q) ** 2).sum(axis=1))
-
-
-def cosine_dist(q, M):
-    return 1.0 - M @ q          # q, M đã chuẩn hóa L2
-
-
-METRICS = {"chi2": chi2_dist, "euclid": euclid_dist, "cosine": cosine_dist}
-
-
-def transform(name: str, X: np.ndarray, stats: dict) -> np.ndarray:
-    """Biến đổi vector trước khi đo khoảng cách (khối [3])."""
-    metric = F.FEATURE_METRIC[name]
-    if metric == "euclid":
-        Z = (X - stats["vec_mean"]) / (stats["vec_std"] + EPS)
-        return Z / sqrt(X.shape[-1])        # chia √dim để khoảng cách không phụ thuộc số chiều
-    if metric == "cosine":
-        return X / (np.linalg.norm(X, axis=-1, keepdims=True) + EPS)
+def transform(name: str, X: np.ndarray, zmean=None, zstd=None) -> np.ndarray:
+    """Bộ dùng Euclid được chuẩn hóa z-score theo thống kê của CSDL."""
+    if F.FEATURE_METRIC[name] == "euclid":
+        return (X - zmean) / (zstd + EPS_STD)
     return X
 
 
-def pairwise(name: str, T: np.ndarray) -> np.ndarray:
-    """Ma trận khoảng cách n×n (dùng cho thống kê & đánh giá)."""
-    metric = F.FEATURE_METRIC[name]
-    if metric == "cosine":
-        D = 1.0 - T @ T.T
-    elif metric == "euclid":
-        sq = (T ** 2).sum(1)
-        D = np.sqrt(np.maximum(sq[:, None] + sq[None, :] - 2 * T @ T.T, 0))
+def dist_to_all(name: str, q: np.ndarray, X: np.ndarray) -> np.ndarray:
+    """Khoảng cách từ một vector q (đã transform) tới mọi hàng của X."""
+    m = F.FEATURE_METRIC[name]
+    if m == "chi2":
+        return 0.5 * (((X - q) ** 2) / (X + q + EPS_CHI2)).sum(axis=1)
+    if m == "euclid":
+        return np.sqrt(((X - q) ** 2).sum(axis=1))
+    Xn = X / np.linalg.norm(X, axis=1, keepdims=True)
+    return 1.0 - Xn @ (q / np.linalg.norm(q))
+
+
+def pairwise(name: str, X: np.ndarray) -> np.ndarray:
+    """Ma trận khoảng cách n × n của một bộ (X đã transform)."""
+    m = F.FEATURE_METRIC[name]
+    if m == "chi2":
+        D = np.stack([dist_to_all(name, x, X) for x in X])
+    elif m == "euclid":
+        sq = (X ** 2).sum(1)
+        D = np.sqrt(np.maximum(sq[:, None] + sq[None, :] - 2 * X @ X.T, 0))
     else:
-        n = len(T)
-        D = np.zeros((n, n))
-        for i in range(n):
-            D[i] = chi2_dist(T[i], T)
-    np.fill_diagonal(D, 0)
+        Xn = X / np.linalg.norm(X, axis=1, keepdims=True)
+        D = 1.0 - Xn @ Xn.T
+    np.fill_diagonal(D, 0.0)
     return D
 
 
-def distance_stats(D: np.ndarray) -> tuple[float, float, np.ndarray]:
+def median_pair(D: np.ndarray) -> float:
     iu = np.triu_indices(len(D), 1)
-    d = D[iu]
-    return float(d.mean()), float(d.std()), np.quantile(d, np.linspace(0, 1, 101))
-
-
-def phi(x):
-    return 0.5 * (1 + erf(x / sqrt(2)))
+    return float(np.median(D[iu]))
 
 
 # ---------------------------------------------------------------------------
-# Cấu hình trọng số
+# Ghép bộ thuộc tính
 # ---------------------------------------------------------------------------
-# Trọng số mặc định chọn thủ công theo hướng phối hợp của YC2 (E1 chính, A1/A4 màu, B1 kết cấu);
-# evaluate.py so sánh với bộ trọng số tối ưu bằng CV 2-fold. Bản lưu trong CSDL được ưu tiên.
-DEFAULT_WEIGHTS = {
-    "A1_hsv_hist": 1.0, "A2_color_moments": 0.0, "A3_dominant_colors": 0.0,
-    "A4_ring_hist": 1.0, "B1_glcm": 0.5, "B2_lbp": 0.0, "B3_gabor": 0.0,
-    "C1_edge_orient": 0.0, "C2_shape": 0.0, "D1_orb_bovw": 0.0, "E1_resnet50": 4.0,
-}
+def group_distance(nd: dict, g: str):
+    fs = F.GROUPS[g]
+    return sum(nd[f] for f in fs) / len(fs)
 
 
+def config_distance(nd: dict, cfg: str, weights: dict):
+    """nd: khoảng cách đã chia trung vị của từng bộ (vector hoặc ma trận)."""
+    kind, arg = CONFIGS[cfg]
+    if kind == "feat":
+        return nd[arg]
+    if kind == "groups":
+        return sum(group_distance(nd, g) for g in arg) / len(arg)
+    dw = sum(weights[g] * group_distance(nd, g) for g in "ABCD") / sum(weights[g] for g in "ABCD")
+    if kind == "weighted":
+        return dw
+    return (dw + group_distance(nd, "E")) / 2.0
+
+
+# ---------------------------------------------------------------------------
 class SearchEngine:
-    def __init__(self, db_path: str, config: str = "default", load_cnn: bool = True):
+    def __init__(self, db_path: str, config: str = DEFAULT_CONFIG, load_cnn: bool = True):
+        if config not in CONFIGS:
+            raise ValueError(f"Cấu hình không có: {config}. Chọn một trong: {list(CONFIGS)}")
         self.db = FeatureDB(db_path)
         self.ids = self.db.image_ids()
         self.meta = {r["id"]: r for r in self.db.images()}
-        self.stats = {n: self.db.stats(n) for n in F.FEATURE_NAMES}
-        self.raw = {n: self.db.matrix(n, self.ids) for n in F.FEATURE_NAMES}
-        self.T = {n: transform(n, self.raw[n], self.stats[n]) for n in F.FEATURE_NAMES}
-        self.codebook = self.db.codebook()
-        try:
-            self.weights = self.db.config(config)
-        except Exception:
-            self.weights = dict(DEFAULT_WEIGHTS)
-        self.config_name = config
+        self.config = config
+        self.zmean, self.zstd, self.median, self.X = {}, {}, {}, {}
+        for n in F.FEATURE_NAMES:
+            if F.FEATURE_METRIC[n] == "euclid":
+                self.zmean[n] = self.db.get_array(f"zscore_mean:{n}")
+                self.zstd[n] = self.db.get_array(f"zscore_std:{n}")
+            self.median[n] = float(self.db.get_array(f"trung_vi:{n}")[0])
+            self.X[n] = transform(n, self.db.matrix(n, self.ids), self.zmean.get(n),
+                                  self.zstd.get(n))
+        self.codebook = self.db.get_array("orb_codebook").astype(np.float32)
+        self.idf = self.db.get_array("orb_idf")
+        self.map_nhom = self.db.get_json("map_nhom", MAP_NHOM_BAO_CAO_1)
+        self.weights = group_weights(self.map_nhom)
         self.cnn = F.ResNetExtractor() if load_cnn else None
 
-    # ---- khối [1]+[2] ----
+    # ---- trích thuộc tính ảnh truy vấn ----
     def extract(self, img_bgr: np.ndarray, already_normalized: bool = False):
         t0 = time.perf_counter()
         ctx = F.prepare(img_bgr, already_normalized)
         t1 = time.perf_counter()
         feats = F.extract_handcrafted(ctx)
         des = F.orb_descriptors(ctx)
-        feats["D1_orb_bovw"] = F.bovw_histogram(des, self.codebook)
+        counts = F.bovw_counts(des, self.codebook)
+        feats["D1_orb_bovw"] = F.bovw_tfidf(counts, self.idf)
         t2 = time.perf_counter()
         feats["E1_resnet50"] = self.cnn([ctx.bgr])[0]
         t3 = time.perf_counter()
-        timing = {"tien_xu_ly_ms": (t1 - t0) * 1e3, "dac_trung_thu_cong_ms": (t2 - t1) * 1e3,
-                  "resnet50_ms": (t3 - t2) * 1e3}
+        timing = {"chuan_hoa_va_mat_na_ms": (t1 - t0) * 1e3,
+                  "thuoc_tinh_A_D_ms": (t2 - t1) * 1e3, "resnet50_ms": (t3 - t2) * 1e3}
         return ctx, feats, des, timing
 
-    # ---- khối [3]+[4]+[5]+[6] ----
-    def rank(self, feats: dict, weights: dict | None = None, exclude: set | None = None,
+    # ---- so khớp & xếp hạng ----
+    def rank(self, feats: dict, config: str | None = None, exclude: set | None = None,
              top_k: int = 5):
-        w = weights or self.weights
-        used = [n for n in F.FEATURE_NAMES if w.get(n, 0) > 0]
-        wsum = sum(w[n] for n in used)
-        dist, znorm, pct = {}, {}, {}
+        cfg = config or self.config
+        used = config_features(cfg)
+        raw, nd = {}, {}
         for n in used:
-            q = transform(n, np.asarray(feats[n], float)[None, :], self.stats[n])[0]
-            d = METRICS[F.FEATURE_METRIC[n]](q, self.T[n])
-            st = self.stats[n]
-            dist[n] = d
-            znorm[n] = (d - st["dist_mean"]) / (st["dist_std"] + EPS)
-            pct[n] = np.interp(d, st["dist_q"], np.linspace(0, 100, 101))
-        fused = sum(w[n] * znorm[n] for n in used) / wsum
-        # độ tương đồng ∈ (0,1): xác suất một cặp ảnh ngẫu nhiên trong CSDL có khoảng cách
-        # hợp nhất lớn hơn (xấp xỉ chuẩn, μ/σ đo trên các cặp ảnh CSDL khi lưu cấu hình)
-        mu_d = w.get("_fused_mean", 0.0)
-        sigma_d = w.get("_fused_std") or sqrt(sum(w[n] ** 2 for n in used)) / wsum
-        sim = np.array([1 - phi((x - mu_d) / sigma_d) for x in fused])
-        order = np.argsort(fused, kind="stable")
+            q = transform(n, np.asarray(feats[n], float), self.zmean.get(n), self.zstd.get(n))
+            raw[n] = dist_to_all(n, q, self.X[n])
+            nd[n] = raw[n] / self.median[n]
+        D = config_distance(nd, cfg, self.weights)
+        groups = sorted({F.FEATURE_GROUP[n] for n in used})
+        gd = {g: group_distance(nd, g) for g in groups if all(f in nd for f in F.GROUPS[g])}
+        order = np.argsort(D, kind="stable")
         if exclude:
             order = np.array([i for i in order if self.ids[i] not in exclude])
-        top = order[:top_k]
         results = []
-        for r, i in enumerate(top, 1):
-            iid = self.ids[i]
-            m = self.meta[iid]
+        for r, i in enumerate(order[:top_k], 1):
+            m = self.meta[self.ids[i]]
             results.append({
-                "hang": r, "id": iid, "ten_mon": m["ten_mon"], "nhom_mon": m["nhom_mon"],
-                "file_path": m["file_path"], "khoang_cach_hop_nhat": float(fused[i]),
-                "do_tuong_dong": float(sim[i]),
-                "chi_tiet": {n: {"d": float(dist[n][i]), "z": float(znorm[n][i]),
-                                 "percentile": float(pct[n][i]), "w": float(w[n])}
+                "hang": r, "id": self.ids[i], "ten_mon": m["ten_mon"], "nhom_mon": m["nhom_mon"],
+                "file_path": m["file_path"], "khoang_cach": float(D[i]),
+                "khoang_cach_nhom": {g: float(v[i]) for g, v in gd.items()},
+                "chi_tiet": {n: {"d": float(raw[n][i]), "d_chuan_hoa": float(nd[n][i])}
                              for n in used},
             })
-        return results, {"fused": fused, "sim": sim, "dist": dist, "z": znorm, "pct": pct,
-                         "order": order}
+        return results, {"D": D, "raw": raw, "nd": nd, "group": gd, "order": order}
 
-    def search(self, img_bgr, already_normalized=False, top_k=5, weights=None, exclude=None,
-               query_path=None, log=True):
+    def search(self, img_bgr, already_normalized=False, top_k=5, config=None, exclude=None):
         t0 = time.perf_counter()
         ctx, feats, des, timing = self.extract(img_bgr, already_normalized)
         t1 = time.perf_counter()
-        results, detail = self.rank(feats, weights, exclude, top_k)
+        results, detail = self.rank(feats, config, exclude, top_k)
         timing["so_khop_xep_hang_ms"] = (time.perf_counter() - t1) * 1e3
         timing["tong_ms"] = (time.perf_counter() - t0) * 1e3
-        if log:
-            self.db.log_query(query_path or "<memory>", self.config_name,
-                              [{"id": r["id"], "sim": round(r["do_tuong_dong"], 4)}
-                               for r in results], timing["tong_ms"])
         return {"ctx": ctx, "features": feats, "orb": des, "results": results,
-                "detail": detail, "timing": timing}
+                "detail": detail, "timing": timing, "config": config or self.config}
