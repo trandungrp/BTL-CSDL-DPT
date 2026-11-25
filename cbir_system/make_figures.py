@@ -218,8 +218,8 @@ def eval_figure():
     old = [rep["ket_qua_bao_cao_1"][k]["mAP"] for k in keys]
     fig, ax = plt.subplots(figsize=(12.5, 4.3))
     x = np.arange(len(keys))
-    ax.bar(x - 0.2, old, 0.4, label="Báo cáo lần 1 (Bảng 2.10)", color="#9db7d5")
-    ax.bar(x + 0.2, new, 0.4, label="CSDL Phần 3 (trích rút lại)", color="#2a78b5")
+    ax.bar(x - 0.2, old, 0.4, label="Phần 2 (Bảng 2.10)", color="#9db7d5")
+    ax.bar(x + 0.2, new, 0.4, label="Phần 3 (CSDL food_features.db)", color="#2a78b5")
     ax.axhline(rep["giao_thuc"]["muc_ngau_nhien"], color="#c92a2a", ls="--", lw=1,
                label="mức ngẫu nhiên 0,045")
     ax.set_xticks(x, keys, rotation=50, ha="right", fontsize=8.5)

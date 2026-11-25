@@ -17,18 +17,18 @@ import features as F  # noqa: E402
 ROOT = HERE.parent
 OUT = HERE / "output"
 FIG = OUT / "figures"
-DEST = ROOT / "Bao_cao_YC3_YC4_trich_rut_dac_trung_va_tim_kiem.docx"
+DEST = ROOT / "Báo cáo lần 2 - Nhóm 25.docx"
 TEMPLATE = DEST   # tệp mẫu định dạng; nội dung cũ bị xóa trước khi ghi
 
 
 def vn(x, nd=3):
     """Định dạng số kiểu Việt Nam (dấu phẩy thập phân)."""
     if isinstance(x, (int,)) or (isinstance(x, float) and x.is_integer() and nd == 0):
-        return f"{int(x):,}".replace(",", ".")
+        return f"{int(x):,}".replace(",", " ")
     if abs(x) < 0.5 * 10 ** (-nd):
         x = 0.0
     s = f"{x:,.{nd}f}"
-    return s.replace(",", "§").replace(".", ",").replace("§", ".")
+    return s.replace(",", "§").replace(".", ",").replace("§", " ")  # 2 839 như báo cáo lần 1
 
 
 def pct(x, nd=1):

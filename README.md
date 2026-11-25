@@ -3,7 +3,7 @@
 Đưa vào một ảnh món ăn, hệ thống trả về **5 ảnh giống nhất** trong kho 529 ảnh (89 món), xếp theo khoảng cách tăng dần (độ tương đồng giảm dần).
 
 - **Báo cáo lần 1 – Phần 1–2** (bộ dữ liệu, 11 bộ thuộc tính): `Báo cáo lần 1 - Nhóm 25 (1).pdf`
-- **Báo cáo lần 2 – Phần 3–4** (trích rút, lưu trữ thuộc tính, hệ thống tìm kiếm): `Bao_cao_YC3_YC4_trich_rut_dac_trung_va_tim_kiem.docx`, mã nguồn trong `cbir_system/`
+- **Báo cáo lần 2 – Phần 3–4** (trích rút, lưu trữ thuộc tính, hệ thống tìm kiếm): `Báo cáo lần 2 - Nhóm 25.docx`, mã nguồn trong `cbir_system/`
 
 Phần 3–4 **không thêm phương pháp mới**: chuẩn hóa ảnh (mục 1.2), tách vùng món (mục 1.4), 11 bộ thuộc tính (mục 2.3), lưu trữ (mục 1.8), độ đo và cách ghép bộ thuộc tính, giao thức đánh giá (mục 2.6) đều lấy từ báo cáo lần 1. `evaluate.py` chạy cách so khớp trên `features.npz` của lần 1 và tái tạo Bảng 2.10 (chênh lệch tối đa 0,001).
 
@@ -76,7 +76,7 @@ python search.py ../anh_truy_van/vi_du_food_452_moi.jpg --loai food_452
 ```
 .
 ├── Báo cáo lần 1 - Nhóm 25 (1).pdf       ← Phần 1–2
-├── Bao_cao_YC3_YC4_...docx               ← Phần 3–4
+├── Báo cáo lần 2 - Nhóm 25.docx          ← Phần 3–4
 ├── normalized/                           ← 529 ảnh kho 840 × 840 (Phần 1)
 ├── labels.csv, metadata.csv, quality.csv, mo_ta_mon_an.csv            ← Phần 1
 ├── features.npz, features_handcrafted.csv, food_cbir.db, ablation.csv … ← Phần 2
