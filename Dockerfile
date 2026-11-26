@@ -27,5 +27,6 @@ RUN python -c "import torchvision as tv; tv.models.resnet50(weights=tv.models.Re
     && chmod -R a+rX /opt/torch
 
 WORKDIR /app/cbir_system
+EXPOSE 5000
 ENTRYPOINT ["python"]
-CMD ["search.py", "--help"]
+CMD ["webapp.py"]

@@ -14,8 +14,21 @@ CSDL `cbir_system/food_features.db` **đã được lập sẵn**, nên có th�
 ## 1. Chạy nhanh bằng Docker
 
 ```bash
-docker compose build              # một lần: tải PyTorch CPU và trọng số ResNet-50
-docker compose run --rm cbir      # demo: tìm 5 ảnh giống ảnh ví dụ trong anh_truy_van/
+docker compose up --build
+```
+
+Lệnh này tự build môi trường rồi khởi động cả giao diện web và API tìm kiếm trong dịch vụ `cbir`. CSDL đã có sẵn; không cần chạy thêm lệnh lập chỉ mục.
+
+Mở **http://localhost:5000**, tải ảnh món ăn lên (chọn tệp, kéo thả hoặc dán bằng Ctrl+V); hệ thống tự tìm và hiển thị 5 ảnh tương đồng nhất kèm độ tương đồng. Dừng ứng dụng bằng `Ctrl+C`. Lần build đầu sẽ tải thư viện và trọng số ResNet-50.
+
+Nếu đã chạy dịch vụ `web` từ cấu hình cũ, dùng `docker compose up --build --remove-orphans` để thay container cũ bằng dịch vụ mới trong cùng một lệnh.
+
+### Tìm kiếm bằng dòng lệnh (tùy chọn)
+
+Chạy demo với ảnh có sẵn:
+
+```bash
+docker compose run --rm cbir search.py ../anh_truy_van/vi_du_food_452_moi.jpg --loai food_452
 ```
 
 Kết quả in ra màn hình; hình `*_top5.png` và tệp `*_top5.json` (mọi giá trị trung gian) nằm trong `cbir_system/output/queries/`.

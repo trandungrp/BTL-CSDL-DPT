@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f4ec">
+  <title>Bếp tìm kiếm · Tìm 5 món ăn tương đồng</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Bếp tìm kiếm, trang chủ">
+      <span class="brand-mark" aria-hidden="true">b.</span><span>Bếp tìm kiếm</span>
+    </a>
+    <span class="top-note"><span class="status-dot" aria-hidden="true"></span>{{ library_size }} ảnh · {{ dish_count }} món trong thư viện</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="intro">
+        <div class="eyebrow"><span aria-hidden="true"></span>TÌM KIẾM ẢNH THEO NỘI DUNG</div>
+        <h1>Một tấm ảnh,<br><em>năm món giống nhất.</em></h1>
+        <p class="subtitle">Tải lên ảnh một đĩa món ăn. Hệ thống so sánh màu sắc, kết cấu, hình dạng và đặc trưng học sâu với toàn bộ thư viện, rồi trả về <strong>5 ảnh tương đồng nhất</strong>.</p>
+        <ol class="how">
+          <li><span>1</span>Chọn, kéo thả hoặc dán ảnh (Ctrl+V)</li>
+          <li><span>2</span>Hệ thống tự động tìm kiếm</li>
+          <li><span>3</span>Xem 5 kết quả xếp theo độ tương đồng</li>
+        </ol>
+      </div>
+
+      <form id="search-form" class="upload-card" novalidate>
+        <label class="dropzone" id="dropzone" for="image-input">
+          <input id="image-input" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+          <div class="upload-copy">
+            <span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5"/></svg></span>
+            <strong>Thả ảnh món ăn vào đây</strong>
+            <span>hoặc <span class="browse">chọn từ thiết bị</span></span>
+            <small>JPG, PNG, WebP · tối đa 12 MB</small>
+          </div>
+          <img id="preview" class="preview" alt="Ảnh món ăn đã chọn">
+          <div class="scan" aria-hidden="true"></div>
+        </label>
+        <div class="upload-actions">
+          <span class="file-name" id="file-name">Chưa chọn ảnh</span>
+          <button class="ghost-button" id="change-button" type="button" hidden>Đổi ảnh</button>
+          <button class="submit-button" id="submit-button" type="submit" disabled>
+            <span>Tìm 5 ảnh</span><span class="arrow" aria-hidden="true">→</span>
+          </button>
+        </div>
+        <p class="error-message" id="error-message" role="alert"></p>
+      </form>
+    </section>
+
+    <section class="results-section" id="results-section" aria-live="polite" hidden>
+      <div class="results-heading">
+        <div>
+          <div class="eyebrow"><span aria-hidden="true"></span>KẾT QUẢ</div>
+          <h2>5 món gần giống nhất</h2>
+        </div>
+        <span class="result-meta" id="result-meta"></span>
+      </div>
+      <div class="results-grid" id="results-grid"></div>
+      <p class="score-note">Độ tương đồng = 1 − khoảng cách (khoảng cách đã chia cho trung vị của thư viện). Càng gần 100% càng giống; 0% nghĩa là khác nhau ngang hai ảnh bất kỳ trong thư viện.</p>
+    </section>
+  </main>
+
+  <footer>
+    <span class="brand-mark small" aria-hidden="true">b.</span>
+    <span>Hệ CSDL lưu trữ và tìm kiếm ảnh món ăn · Nhóm 25</span>
+  </footer>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
