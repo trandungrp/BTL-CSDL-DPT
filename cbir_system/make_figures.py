@@ -11,11 +11,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
+from matplotlib.patches import (Ellipse, FancyArrowPatch, FancyBboxPatch, Polygon,  # noqa: E402
+                                Rectangle)
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import features as F  # noqa: E402
+from database import _TYPES, IMAGE_COLUMNS  # noqa: E402
 from engine import CONFIGS, SearchEngine  # noqa: E402
 from search import GROUP_COLORS, plot_top5, rgb, to_json  # noqa: E402
 
@@ -229,9 +231,134 @@ def eval_figure():
     plt.close(fig)
 
 
+def _underline(ax, txt, dashed=False):
+    """Gạch chân thuộc tính khóa (nét đứt: khóa bộ phận của thực thể yếu)."""
+    fig = ax.figure
+    fig.canvas.draw()
+    bb = txt.get_window_extent().transformed(ax.transData.inverted())
+    ax.plot([bb.x0, bb.x1], [bb.y0 - 0.03] * 2, color="#1b2a41", lw=1.2, zorder=5,
+            ls=(0, (3, 2)) if dashed else "-")
+
+
+def _erd_chen(ax):
+    """Mức khái niệm, ký hiệu Chen."""
+    ec = "#33415c"
+    ax.set_xlim(0, 16); ax.set_ylim(0, 7.2); ax.axis("off")
+    ax.text(0.1, 6.95, "(a) ERD – mô hình thực thể – liên kết (mức khái niệm)", fontsize=13,
+            weight="bold", color="#1c4f8a", va="center")
+
+    def link(x0, y0, x1, y1):
+        ax.plot([x0, x1], [y0, y1], color=ec, lw=1.2, zorder=1)
+
+    def entity(x, y, text, weak=False, w=2.3, h=0.85):
+        ax.add_patch(Rectangle((x - w / 2, y - h / 2), w, h, fc="#dbe8f8", ec=ec, lw=1.5, zorder=3))
+        if weak:
+            ax.add_patch(Rectangle((x - w / 2 + .08, y - h / 2 + .08), w - .16, h - .16,
+                                   fc="none", ec=ec, lw=1.2, zorder=4))
+        ax.text(x, y, text, ha="center", va="center", fontsize=10.5, weight="bold", zorder=5)
+
+    def attr(x, y, name, w=1.55, h=0.62, sub=None, key=None):
+        ax.add_patch(Ellipse((x, y), w, h, fc="#fdf6e3" if sub is None else "#eaf5ec", ec=ec,
+                             lw=1.1, zorder=3))
+        t = ax.text(x, y + (0.0 if sub is None else h * 0.27), name, ha="center", va="center",
+                    fontsize=10, weight="bold" if sub or key else "normal", zorder=5)
+        if sub:
+            ax.text(x, y - h * 0.1, sub, ha="center", va="center", fontsize=8.3, zorder=5,
+                    linespacing=1.25)
+        if key:
+            _underline(ax, t, dashed=key == "partial")
+
+    E, V, P = (4.3, 3.55), (11.0, 3.55), (11.0, 0.62)
+    for x, y in ((4.3, 5.9), (1.75, 5.3), (6.75, 5.45), (1.95, 1.7), (6.1, 1.45)):
+        link(*E, x, y)
+    attr(4.3, 5.9, "id", key="full")
+    attr(1.75, 5.3, "Nguồn ảnh", 3.0, 1.35, "file_path, original_file,\nnguon")
+    attr(6.75, 5.45, "Nhãn món ăn", 3.1, 1.5,
+         "ten_mon, ten_mon_clip,\nclip_conf, nhom_mon,\ndo_dung, co_nuoc")
+    attr(1.95, 1.7, "Kiểm định bố cục", 3.6, 1.75,
+         "status, reasons, method,\ncx, cy, r, support,\nroundness, offset, radius_ratio")
+    attr(6.1, 1.45, "Mô tả cấp cao", 4.0, 2.15,
+         "brightness, saturation, mau_chu_dao,\nmau_phu, ti_le_mau_chu_dao,\n"
+         "food_ratio, edge_density, vanh_bat,\nglcm_homogeneity, mask_fallback")
+    link(*E, *V)
+    for k, z in ((1.0, 3), (0.84, 4)):
+        ax.add_patch(Polygon([(7.75 - .95 * k, 3.55), (7.75, 3.55 + .55 * k), (7.75 + .95 * k, 3.55),
+                              (7.75, 3.55 - .55 * k)], fc="#fbe3e0" if z == 3 else "none", ec=ec,
+                             lw=1.2, zorder=z))
+    ax.text(7.75, 3.55, "có", ha="center", va="center", fontsize=10.5, weight="bold", zorder=5)
+    ax.text(6.1, 3.68, "1", fontsize=12, weight="bold", ha="center")
+    ax.text(9.2, 3.68, "N", fontsize=12, weight="bold", ha="center")
+    entity(*E, "ẢNH")
+    for x, name, key in ((9.4, "feature", "partial"), (11.0, "metric", None), (12.6, "dim", None),
+                         (14.2, "vector", None)):
+        link(*V, x, 5.2)
+        attr(x, 5.2, name, 1.45, key=key)
+    entity(*V, "VECTOR\nTHUỘC TÍNH", weak=True)
+    for x, name, key in ((9.0, "ten", "full"), (10.4, "kieu", None), (11.8, "shape", None),
+                         (13.2, "gia_tri", None), (14.6, "mo_ta", None)):
+        link(*P, x, 1.95)
+        attr(x, 1.95, name, 1.3, key=key)
+    entity(*P, "THAM SỐ")
+
+
+def _erm_tables(ax):
+    """Mức quan hệ: bảng, kiểu dữ liệu, khóa; liên kết ký hiệu chân quạ."""
+    ec, rh = "#33415c", 0.36
+    ax.set_xlim(0, 16); ax.set_ylim(0, 7.4); ax.axis("off")
+    ax.text(0.1, 7.15, "(b) ERM – mô hình quan hệ (bảng, khóa và kiểu dữ liệu trong SQLite)",
+            fontsize=13, weight="bold", color="#1c4f8a", va="center")
+
+    def table(x, top, w, name, cols, ncol=1):
+        n = -(-len(cols) // ncol)
+        ax.add_patch(Rectangle((x, top - rh * (n + 1.2)), w, rh * (n + 1.2), fc="#f7f9fc", ec=ec,
+                               lw=1.4))
+        ax.add_patch(Rectangle((x, top - rh * 1.2), w, rh * 1.2, fc=ec, ec=ec, lw=1.4))
+        ax.text(x + w / 2, top - rh * .6, name, color="white", ha="center", va="center",
+                fontsize=11.5, weight="bold")
+        cw = w / ncol
+        for i, (key, col, typ) in enumerate(cols):
+            cx, y = x + cw * (i // n), top - rh * (1.7 + i % n)
+            if i % n % 2:
+                ax.add_patch(Rectangle((cx, y - rh / 2), cw, rh, fc="#e9eff7", ec="none"))
+            ax.text(cx + .1, y, key, va="center", fontsize=8.5, weight="bold", color="#b3541e")
+            ax.text(cx + .78, y, col, va="center", fontsize=9.3, weight="bold" if key else "normal")
+            ax.text(cx + cw - .1, y, typ, va="center", ha="right", fontsize=8.3, color="#5b6b82")
+        for k in range(1, ncol):
+            ax.plot([x + cw * k] * 2, [top - rh * 1.2, top - rh * (n + 1.2)], color="#b9c5d6", lw=1)
+        return top - rh * (n + 1.2)
+
+    images = [("PK" if c == "id" else "", c, _TYPES.get(c, "TEXT")) for c in IMAGE_COLUMNS]
+    table(0.2, 6.7, 7.6, "images", images, ncol=2)
+    table(10.6, 6.7, 5.1, "features", [("PK, FK", "id", "TEXT"), ("PK", "feature", "TEXT"),
+          ("", "metric", "TEXT"), ("", "dim", "INTEGER"), ("", "vector", "BLOB float32")])
+    table(10.6, 3.3, 5.1, "tham_so", [("PK", "ten", "TEXT"), ("", "kieu", "TEXT"),
+          ("", "shape", "TEXT"), ("", "gia_tri", "BLOB / JSON"), ("", "mo_ta", "TEXT")])
+    y, x0, x1 = 6.7 - rh * 1.7, 7.8, 10.6
+    ax.plot([x0, x1], [y, y], color=ec, lw=1.5)
+    for d in (.15, .25):                                   # đúng một ảnh
+        ax.plot([x0 + d] * 2, [y - .13, y + .13], color=ec, lw=1.5)
+    for s in (-1, 1):                                      # nhiều vector
+        ax.plot([x1 - .28, x1], [y, y + s * .15], color=ec, lw=1.5)
+    ax.add_patch(Ellipse((x1 - .37, y), .18, .18, fc="white", ec=ec, lw=1.5, zorder=3))
+    ax.text((x0 + x1) / 2, y + .14, "1 – N", ha="center", va="bottom", fontsize=10, weight="bold")
+    ax.text((x0 + x1) / 2, y - .14, "features.id → images.id\nON DELETE CASCADE", ha="center",
+            va="top", fontsize=8, color="#5b6b82")
+    ax.text(13.15, 0.68, "Bảng độc lập: từ điển ORB, IDF, z-score,\ntrung vị khoảng cách, mAP nhóm",
+            ha="center", va="top", fontsize=8.8, style="italic", color="#555")
+
+
+def erd_diagram():
+    fig, (a, b) = plt.subplots(2, 1, figsize=(15, 13.6), gridspec_kw={"hspace": 0.04})
+    _erd_chen(a)
+    _erm_tables(b)
+    fig.savefig(FIG / "so_do_erd_erm.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     block_diagram()
     schema_diagram()
+    erd_diagram()
     eng = SearchEngine(str(HERE / "food_features.db"))
     qdir = OUT / "queries"; qdir.mkdir(parents=True, exist_ok=True)
     summary = []

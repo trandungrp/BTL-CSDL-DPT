@@ -179,6 +179,14 @@ class Report:
         self.d.add_paragraph(style="Normal").paragraph_format.space_after = Pt(2)
         return t
 
+    def drop_unused_images(self):
+        """Bỏ các ảnh kế thừa từ tệp mẫu nhưng không còn được dùng trong nội dung."""
+        xml = self.d.element.xml
+        rels = self.d.part.rels
+        for rid in [k for k, r in rels.items() if r.reltype.endswith("/image")]:
+            if f'"{rid}"' not in xml:
+                rels.pop(rid)
+
     def save(self):
         from build_report_content import MEMBERS
         cp = self.d.core_properties
@@ -192,6 +200,7 @@ class Report:
         # tác giả = thành viên nhóm (bỏ giá trị kế thừa từ tệp mẫu)
         cp.author = ", ".join(ten for ten, _ in MEMBERS)
         cp.last_modified_by = cp.author
+        self.drop_unused_images()
         self.d.save(str(DEST))
         # cập nhật tiêu đề trang (header)
         return DEST

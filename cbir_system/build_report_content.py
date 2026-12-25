@@ -175,6 +175,13 @@ def build(R, vn, pct):
         "1.8, CSDL có hai bảng chính là images và features; ngoài ra có bảng tham_so lưu các tham số "
         "cần dùng lại khi xử lý ảnh truy vấn (Hình 1).")
     R.figure(FIG / "so_do_csdl.png", "Lược đồ cơ sở dữ liệu food_features.db.", 15.5)
+    R.p("Hình 2 trình bày chi tiết lược đồ ở hai mức. Ở mức khái niệm (ERD), mỗi ảnh có nhiều vector "
+        "thuộc tính; vector thuộc tính là thực thể yếu, được xác định bởi id của ảnh và tên bộ thuộc "
+        "tính (feature). Ở mức quan hệ (ERM), liên kết 1 – N này trở thành khóa ngoại features.id tham "
+        "chiếu images.id, và khóa chính của bảng features là cặp (id, feature). Bảng tham_so độc lập, "
+        "không liên kết với hai bảng còn lại.")
+    R.figure(FIG / "so_do_erd_erm.png", "Mô hình thực thể – liên kết (ERD) và mô hình quan hệ (ERM) của "
+             "cơ sở dữ liệu.", 16.5)
     R.table(["Bảng", "Số bản ghi", "Nội dung"], [
         ["images", n_img, "Mỗi dòng là một ảnh: id, đường dẫn tệp gốc và tệp chuẩn hóa, các trường nhãn (ten_mon, nhom_mon, do_dung, co_nuoc, clip_conf), các chỉ số kiểm định bố cục (cx, cy, r, roundness, offset, radius_ratio, status, reasons) và các thuộc tính mô tả cấp cao (brightness, saturation, mau_chu_dao, mau_phu, food_ratio, edge_density, glcm_homogeneity, vanh_bat)"],
         ["features", vn(n_feat, 0), f"Vector thuộc tính của từng ảnh theo từng bộ: id, feature, metric, dim, vector (BLOB float32); {n_img} ảnh × 11 bộ. Có thể nạp riêng từng loại thuộc tính mà không cần nạp toàn bộ"],
@@ -222,7 +229,7 @@ WHERE f.feature = 'B1_glcm' AND i.ten_mon = 'chao';""")
     # =========================== PHẦN 4 ===========================
     R.p("PHẦN 4. HỆ THỐNG TÌM KIẾM ẢNH MÓN ĂN TƯƠNG ĐỒNG", "Heading 1")
     R.p("4.1. Sơ đồ khối và quy trình", "Heading 2")
-    R.p("Hệ thống gồm hai pha dùng chung bộ trích rút thuộc tính và cơ sở dữ liệu (Hình 2). Pha 1 "
+    R.p("Hệ thống gồm hai pha dùng chung bộ trích rút thuộc tính và cơ sở dữ liệu (Hình 3). Pha 1 "
         "(khối K1–K5) chính là Phần 3, chỉ chạy một lần; pha 2 (khối T1–T6) chạy mỗi khi có ảnh truy vấn.")
     R.figure(FIG / "so_do_khoi.png", "Sơ đồ khối hệ thống tìm kiếm ảnh món ăn.", 17.0)
     R.table(["Khối", "Chức năng", "Vào → ra"], [
@@ -282,7 +289,7 @@ WHERE f.feature = 'B1_glcm' AND i.ten_mon = 'chao';""")
         f"({vn(lay['cx'], 0)}, {vn(lay['cy'], 0)}), bán kính r = {vn(lay['r'], 0)} px, độ tròn {vn(lay['roundness'])}, "
         f"độ lệch tâm {vn(lay['offset'])}, tỉ lệ bán kính {vn(lay['radius_ratio'])}, trạng thái {lay['status']}. "
         f"Ở khối T3, vùng món có food_ratio = {vn(d0['mask']['food_ratio'], 2)} và vanh_bat = "
-        f"{vn(d0['mask']['vanh_bat'], 2)}. Hình 3 thể hiện các bước xử lý và giá trị của 11 bộ thuộc tính.")
+        f"{vn(d0['mask']['vanh_bat'], 2)}. Hình 4 thể hiện các bước xử lý và giá trị của 11 bộ thuộc tính.")
     R.figure(FIG / "trung_gian_vi_du_food_452_moi.png",
              "Kết quả trung gian khối T1–T3: chuẩn hóa, vùng món ăn và giá trị 11 bộ thuộc tính của ảnh truy vấn.",
              17.0)
@@ -375,7 +382,7 @@ WHERE f.feature = 'B1_glcm' AND i.ten_mon = 'chao';""")
              "loãng tín hiệu mạnh của E1 – đúng với nhận xét ở mục 2.6.", "Ghép thuộc tính không luôn tốt hơn: ")
     R.bullet(f"A+B+C+D có trọng số đạt mAP {vn(res['A+B+C+D (có trọng số)']['mAP'])}, cao hơn khi dùng trọng số đều "
              f"({vn(res['A+B+C+D (đều)']['mAP'])}).", "Gán trọng số có tác dụng: ")
-    R.bullet("kết quả của 21 cấu hình trên CSDL Phần 3 rất sát với Bảng 2.10 (Hình 8): E1 đạt mAP "
+    R.bullet("kết quả của 21 cấu hình trên CSDL Phần 3 rất sát với Bảng 2.10 (Hình 9): E1 đạt mAP "
              f"{vn(e1['mAP'])} so với 0,153, A–D + E đạt {vn(de['mAP'])} so với 0,128.", "So với Phần 2: ")
     ap = REP["ap_theo_mon"][DEFAULT_CONFIG]
     srt = sorted(ap.items(), key=lambda kv: -kv[1])
