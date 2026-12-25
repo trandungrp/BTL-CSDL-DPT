@@ -1,5 +1,5 @@
-# Chạy:  docker compose build
-#        docker compose run --rm cbir                                  # demo tìm 5 ảnh giống nhất
+# Chạy toàn bộ ứng dụng: docker compose up --build
+# Mở giao diện: http://localhost:5000
 #        docker compose run --rm cbir search.py ../anh_truy_van/anh.jpg  # ảnh của bạn
 # Lệnh sau "cbir" là script Python trong cbir_system/ kèm tham số (xem README.md).
 services:
@@ -13,5 +13,8 @@ services:
     # Trên Linux: chạy bằng UID/GID của bạn để tệp kết quả không thuộc root
     # (export UID GID trước khi chạy; Windows/macOS dùng giá trị mặc định là được)
     user: "${UID:-1000}:${GID:-1000}"
-    # Demo mặc định: ảnh mô phỏng tạo từ food_452 (pad_thai) – loại ảnh gốc khỏi kết quả
-    command: ["search.py", "../anh_truy_van/vi_du_food_452_moi.jpg", "--loai", "food_452"]
+    ports:
+      - "5000:5000"
+    # Giao diện web và API tìm kiếm cùng chạy trong một dịch vụ.
+    command: ["webapp.py"]
+    restart: unless-stopped
