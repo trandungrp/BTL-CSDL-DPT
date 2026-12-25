@@ -83,7 +83,7 @@ def to_json(out, query_path):
 def main():
     ap = argparse.ArgumentParser(description="Tìm ảnh món ăn tương đồng")
     ap.add_argument("query", nargs="?")
-    ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("-k", "--top", type=int, default=5, help="số ảnh trả về (mặc định 5)")
     ap.add_argument("--config", default=DEFAULT_CONFIG,
                     help=f"một trong 21 cấu hình của Bảng 2.10 (mặc định: {DEFAULT_CONFIG})")
     ap.add_argument("--db", default=str(HERE / "food_features.db"))

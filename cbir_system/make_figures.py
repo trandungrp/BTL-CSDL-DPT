@@ -63,14 +63,14 @@ def block_diagram():
              "K2. Tách vùng món\nđường tròn đĩa (cx,cy,r)\ntương phản màu + kết cấu\n→ food mask",
              "K3. Trích 9 bộ A1–C2\n+ mô tả ORB\n(trên vùng món)",
              "K4. Từ điển ORB 200 từ\n+ IDF → D1 (TF-IDF)\nResNet-50 → E1",
-             "K5. Tham số chuẩn hóa\nz-score (bộ Euclid)\ntrung vị khoảng cách"]
+             "K5. Đóng gói 11 vector\nfloat32 → BLOB,\nghi vào CSDL"]
     for x, t in zip(xs, texts):
         _box(ax, x, y, bw, 1.3, t, off, fs=8.6)
     for x in xs[:-1]:
         _arrow(ax, x + bw, y + .65, x + bw + gap, y + .65)
     dbx = xs[-1] + bw + gap
     _box(ax, dbx, 3.0, 2.0, 3.7, "CSDL SQLite\nfood_features.db\n\nimages\n(529 dòng)\n\n"
-         "features\n(529 × 11 vector)\n\ntham_so", db, ec="#2f7d46", fs=8.8)
+         "features\n(529 × 11 vector)", db, ec="#2f7d46", fs=8.8)
     _arrow(ax, xs[-1] + bw, y + .65, dbx, y + .65)
     y2, bw2, gap2 = 1.5, 1.75, 0.38
     xs2 = [0.2 + i * (bw2 + gap2) for i in range(6)]
@@ -89,12 +89,17 @@ def block_diagram():
     g = "#2f7d46"
     bus = 3.15
     ax.plot([dbx + 1.0, dbx + 1.0], [3.0, bus], color=g, lw=1.3)
-    ax.plot([xs2[2] + bw2 / 2, dbx + 1.0], [bus, bus], color=g, lw=1.3)
-    for k, lab in ((2, "từ điển ORB, IDF"), (3, "vector 529 ảnh, z-score"), (4, "trung vị, trọng số")):
+    ax.plot([xs2[3] + bw2 / 2, dbx + 1.0], [bus, bus], color=g, lw=1.3)
+    for k, lab in ((3, "vector của 529 ảnh"), (4, "trung vị (tính từ vector)")):
         xc = xs2[k] + bw2 / 2
         _arrow(ax, xc, bus, xc, y2 + 1.35, color=g)
         ax.text(xc + 0.05, bus + 0.08, lab, ha="center", va="bottom", fontsize=7.8, color=g,
                 style="italic")
+    o, x4, x3 = "#a3520c", xs[3] + bw / 2, xs2[2] + bw2 / 2 + 0.3     # tệp từ điển: K4 → T3
+    ax.plot([x4, x4, x3], [y, 4.3, 4.3], color=o, lw=1.3, ls="--")
+    _arrow(ax, x3, 4.3, x3, y2 + 1.35, color=o)
+    ax.text((x3 + x4) / 2, 4.36, "orb_codebook.npz (từ điển ORB, IDF)", ha="center", va="bottom",
+            fontsize=7.8, color=o, style="italic")
     fig.savefig(FIG / "so_do_khoi.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
@@ -109,12 +114,11 @@ def schema_diagram():
                    "food_ratio, edge_density", "glcm_homogeneity, vanh_bat, mask_fallback"],
         "features": ["id (PK, FK → images.id)", "feature (PK)", "metric", "dim",
                      "vector (BLOB float32)"],
-        "tham_so": ["ten (PK)", "kieu, shape", "gia_tri (BLOB / JSON)", "mo_ta"],
     }
-    pos = {"images": (0.2, 0.3), "features": (4.6, 2.0), "tham_so": (8.6, 2.3)}
-    widths = {"images": 3.7, "features": 3.3, "tham_so": 3.0}
-    fig, ax = plt.subplots(figsize=(12, 4.8))
-    ax.set_xlim(0, 11.8); ax.set_ylim(0, 4.6); ax.axis("off")
+    pos = {"images": (0.2, 0.3), "features": (4.9, 2.0)}
+    widths = {"images": 3.7, "features": 3.3}
+    fig, ax = plt.subplots(figsize=(8.6, 4.8))
+    ax.set_xlim(0, 8.45); ax.set_ylim(0, 4.6); ax.axis("off")
     for t, cols in tables.items():
         x, y = pos[t]; w = widths[t]
         h = 0.33 * (len(cols) + 1)
@@ -124,10 +128,8 @@ def schema_diagram():
         ax.text(x + w / 2, y + h - 0.165, t, color="white", ha="center", va="center", weight="bold")
         for i, c in enumerate(cols):
             ax.text(x + 0.1, y + h - 0.5 - 0.33 * i, c, va="center", fontsize=8.8)
-    _arrow(ax, 4.6, 3.6, 3.95, 3.6)
-    ax.text(4.27, 3.7, "1 – n", ha="center", fontsize=8)
-    ax.text(10.1, 1.95, "từ điển ORB, IDF, z-score,\ntrung vị khoảng cách, mAP nhóm",
-            ha="center", va="top", fontsize=8, style="italic", color="#555")
+    _arrow(ax, 4.88, 3.6, 3.95, 3.6)
+    ax.text(4.42, 3.7, "1 – n", ha="center", fontsize=8)
     fig.savefig(FIG / "so_do_csdl.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
@@ -268,7 +270,7 @@ def _erd_chen(ax):
         if key:
             _underline(ax, t, dashed=key == "partial")
 
-    E, V, P = (4.3, 3.55), (11.0, 3.55), (11.0, 0.62)
+    E, V = (4.3, 3.55), (11.6, 3.55)
     for x, y in ((4.3, 5.9), (1.75, 5.3), (6.75, 5.45), (1.95, 1.7), (6.1, 1.45)):
         link(*E, x, y)
     attr(4.3, 5.9, "id", key="full")
@@ -289,16 +291,11 @@ def _erd_chen(ax):
     ax.text(6.1, 3.68, "1", fontsize=12, weight="bold", ha="center")
     ax.text(9.2, 3.68, "N", fontsize=12, weight="bold", ha="center")
     entity(*E, "ẢNH")
-    for x, name, key in ((9.4, "feature", "partial"), (11.0, "metric", None), (12.6, "dim", None),
-                         (14.2, "vector", None)):
-        link(*V, x, 5.2)
-        attr(x, 5.2, name, 1.45, key=key)
+    for x, y, name, key in ((10.4, 5.3, "feature", "partial"), (12.8, 5.3, "metric", None),
+                            (10.4, 1.8, "dim", None), (12.8, 1.8, "vector", None)):
+        link(*V, x, y)
+        attr(x, y, name, 1.6, key=key)
     entity(*V, "VECTOR\nTHUỘC TÍNH", weak=True)
-    for x, name, key in ((9.0, "ten", "full"), (10.4, "kieu", None), (11.8, "shape", None),
-                         (13.2, "gia_tri", None), (14.6, "mo_ta", None)):
-        link(*P, x, 1.95)
-        attr(x, 1.95, name, 1.3, key=key)
-    entity(*P, "THAM SỐ")
 
 
 def _erm_tables(ax):
@@ -331,8 +328,6 @@ def _erm_tables(ax):
     table(0.2, 6.7, 7.6, "images", images, ncol=2)
     table(10.6, 6.7, 5.1, "features", [("PK, FK", "id", "TEXT"), ("PK", "feature", "TEXT"),
           ("", "metric", "TEXT"), ("", "dim", "INTEGER"), ("", "vector", "BLOB float32")])
-    table(10.6, 3.3, 5.1, "tham_so", [("PK", "ten", "TEXT"), ("", "kieu", "TEXT"),
-          ("", "shape", "TEXT"), ("", "gia_tri", "BLOB / JSON"), ("", "mo_ta", "TEXT")])
     y, x0, x1 = 6.7 - rh * 1.7, 7.8, 10.6
     ax.plot([x0, x1], [y, y], color=ec, lw=1.5)
     for d in (.15, .25):                                   # đúng một ảnh
@@ -343,8 +338,9 @@ def _erm_tables(ax):
     ax.text((x0 + x1) / 2, y + .14, "1 – N", ha="center", va="bottom", fontsize=10, weight="bold")
     ax.text((x0 + x1) / 2, y - .14, "features.id → images.id\nON DELETE CASCADE", ha="center",
             va="top", fontsize=8, color="#5b6b82")
-    ax.text(13.15, 0.68, "Bảng độc lập: từ điển ORB, IDF, z-score,\ntrung vị khoảng cách, mAP nhóm",
-            ha="center", va="top", fontsize=8.8, style="italic", color="#555")
+    for x, top, t in ((4.0, 0.62, "529 dòng – mỗi dòng một ảnh"),
+                      (13.15, 4.32, "5 819 dòng = 529 ảnh × 11 bộ thuộc tính")):
+        ax.text(x, top, t, ha="center", va="top", fontsize=9.5, style="italic", color="#555")
 
 
 def erd_diagram():

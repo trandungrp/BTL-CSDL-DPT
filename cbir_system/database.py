@@ -9,14 +9,11 @@ Lược đồ giữ đúng hai bảng chính của mục 1.8 báo cáo lần 1 (
              edge_density, glcm_homogeneity, vanh_bat).
   features – vector của từng ảnh theo từng bộ thuộc tính (id, feature, metric, dim,
              vector BLOB float32), cho phép nạp riêng từng loại thuộc tính.
-Thêm một bảng phụ:
-  tham_so  – các tham số phải dùng lại khi xử lý ảnh truy vấn: từ điển ORB 200 từ và IDF
-             (D1), trung bình/độ lệch chuẩn z-score (bộ dùng khoảng cách Euclid), trung vị
-             khoảng cách cặp của từng bộ (chuẩn hóa khi ghép bộ) và trọng số nhóm.
+CSDL chỉ lưu thông tin ảnh và vector thuộc tính. Các giá trị thống kê dùng khi so khớp (z-score,
+trung vị khoảng cách) được engine.py tính lại từ chính các vector này khi khởi động.
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 
@@ -50,13 +47,6 @@ SCHEMA = (
 );
 CREATE INDEX IF NOT EXISTS idx_features_feature ON features(feature);
 CREATE INDEX IF NOT EXISTS idx_images_ten_mon ON images(ten_mon);
-CREATE TABLE IF NOT EXISTS tham_so (
-    ten     TEXT PRIMARY KEY,
-    kieu    TEXT,       -- 'array' (BLOB float32, kèm shape JSON) hoặc 'json'
-    shape   TEXT,
-    gia_tri BLOB,
-    mo_ta   TEXT
-);
 """)
 
 
@@ -76,7 +66,7 @@ class FeatureDB:
 
     def create(self, reset: bool = False):
         if reset:
-            for t in ("tham_so", "features", "images"):
+            for t in ("features", "images"):
                 self.con.execute(f"DROP TABLE IF EXISTS {t}")
         self.con.executescript(SCHEMA)
         self.con.commit()
@@ -92,15 +82,6 @@ class FeatureDB:
         vec = np.asarray(vec, dtype=np.float64)
         self.con.execute("INSERT OR REPLACE INTO features VALUES (?,?,?,?,?)",
                          (image_id, name, metric, int(vec.size), to_blob(vec)))
-
-    def put_array(self, name: str, arr, note: str = ""):
-        arr = np.asarray(arr, dtype=np.float64)
-        self.con.execute("INSERT OR REPLACE INTO tham_so VALUES (?,?,?,?,?)",
-                         (name, "array", json.dumps(list(arr.shape)), to_blob(arr), note))
-
-    def put_json(self, name: str, obj, note: str = ""):
-        self.con.execute("INSERT OR REPLACE INTO tham_so VALUES (?,?,?,?,?)",
-                         (name, "json", None, json.dumps(obj, ensure_ascii=False), note))
 
     def commit(self):
         self.con.commit()
@@ -120,12 +101,3 @@ class FeatureDB:
         ids = ids or self.image_ids()
         rows = dict(self.con.execute("SELECT id, vector FROM features WHERE feature=?", (name,)))
         return np.stack([from_blob(rows[i]) for i in ids])
-
-    def get_array(self, name: str) -> np.ndarray:
-        shape, blob = self.con.execute(
-            "SELECT shape, gia_tri FROM tham_so WHERE ten=?", (name,)).fetchone()
-        return from_blob(blob).reshape(json.loads(shape))
-
-    def get_json(self, name: str, default=None):
-        r = self.con.execute("SELECT gia_tri FROM tham_so WHERE ten=?", (name,)).fetchone()
-        return json.loads(r[0]) if r else default

@@ -20,6 +20,7 @@ Cách so khớp đã cho ra Bảng 2.10 (mục 2.6) – tái lập chính xác b
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -30,8 +31,11 @@ EPS_CHI2 = 1e-10
 EPS_STD = 1e-8
 CHANCE = 0.045   # mức ngẫu nhiên của giao thức đánh giá (mục 2.6)
 
-# mAP từng nhóm ở Bảng 2.10 báo cáo lần 1 – dùng khi CSDL chưa có kết quả đánh giá mới
-MAP_NHOM_BAO_CAO_1 = {"A": 0.090, "B": 0.076, "C": 0.065, "D": 0.069, "E": 0.153}
+# Từ điển ORB + IDF: tệp mô hình do build_index.py học một lần (như trọng số ResNet-50)
+CODEBOOK_PATH = Path(__file__).resolve().parent / "orb_codebook.npz"
+
+# mAP từng nhóm đo bằng evaluate.py, dùng tính trọng số nhóm; evaluate.py nhắc khi cần cập nhật
+MAP_NHOM = {"A": 0.09054, "B": 0.07265, "C": 0.06540, "D": 0.07529, "E": 0.15401}
 
 # 21 cấu hình thuộc tính của Bảng 2.10
 CONFIGS: dict[str, tuple] = {n: ("feat", n) for n in F.FEATURE_NAMES}
@@ -67,6 +71,15 @@ def transform(name: str, X: np.ndarray, zmean=None, zstd=None) -> np.ndarray:
     if F.FEATURE_METRIC[name] == "euclid":
         return (X - zmean) / (zstd + EPS_STD)
     return X
+
+
+def corpus_stats(name: str, X: np.ndarray):
+    """Thống kê của một bộ tính từ vector trong CSDL: (trung bình, độ lệch chuẩn, trung vị
+    khoảng cách mọi cặp ảnh). Hai giá trị đầu chỉ có với bộ dùng Euclid."""
+    zm = zs = None
+    if F.FEATURE_METRIC[name] == "euclid":
+        zm, zs = X.mean(0), X.std(0)
+    return zm, zs, median_pair(pairwise(name, transform(name, X, zm, zs)))
 
 
 def dist_to_all(name: str, q: np.ndarray, X: np.ndarray) -> np.ndarray:
@@ -123,7 +136,8 @@ def config_distance(nd: dict, cfg: str, weights: dict):
 
 # ---------------------------------------------------------------------------
 class SearchEngine:
-    def __init__(self, db_path: str, config: str = DEFAULT_CONFIG, load_cnn: bool = True):
+    def __init__(self, db_path: str, config: str = DEFAULT_CONFIG, load_cnn: bool = True,
+                 codebook_path: str | Path = CODEBOOK_PATH):
         if config not in CONFIGS:
             raise ValueError(f"Cấu hình không có: {config}. Chọn một trong: {list(CONFIGS)}")
         self.db = FeatureDB(db_path)
@@ -132,16 +146,11 @@ class SearchEngine:
         self.config = config
         self.zmean, self.zstd, self.median, self.X = {}, {}, {}, {}
         for n in F.FEATURE_NAMES:
-            if F.FEATURE_METRIC[n] == "euclid":
-                self.zmean[n] = self.db.get_array(f"zscore_mean:{n}")
-                self.zstd[n] = self.db.get_array(f"zscore_std:{n}")
-            self.median[n] = float(self.db.get_array(f"trung_vi:{n}")[0])
-            self.X[n] = transform(n, self.db.matrix(n, self.ids), self.zmean.get(n),
-                                  self.zstd.get(n))
-        self.codebook = self.db.get_array("orb_codebook").astype(np.float32)
-        self.idf = self.db.get_array("orb_idf")
-        self.map_nhom = self.db.get_json("map_nhom", MAP_NHOM_BAO_CAO_1)
-        self.weights = group_weights(self.map_nhom)
+            X = self.db.matrix(n, self.ids)
+            self.zmean[n], self.zstd[n], self.median[n] = corpus_stats(n, X)
+            self.X[n] = transform(n, X, self.zmean[n], self.zstd[n])
+        self.codebook, self.idf = F.load_codebook(codebook_path)
+        self.weights = group_weights(MAP_NHOM)
         self.cnn = F.ResNetExtractor() if load_cnn else None
 
     # ---- trích thuộc tính ảnh truy vấn ----

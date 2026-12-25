@@ -45,7 +45,7 @@ docker compose run --rm cbir search.py ../anh_truy_van/ten_anh.jpg
 
 | Tùy chọn | Ý nghĩa |
 |---|---|
-| `--top N` | Số ảnh trả về (mặc định 5) |
+| `-k N`, `--top N` | Số ảnh trả về (mặc định 5) |
 | `--config TÊN` | Một trong 21 cấu hình của Bảng 2.10 (mặc định `A–D + E`; ví dụ `E1_resnet50`, `A_mau`, `"A+B+C+D (có trọng số)"`) |
 | `--list-configs` | Liệt kê các cấu hình |
 | `--loai id1,id2` | Loại các ảnh có id này khỏi kết quả |
@@ -63,8 +63,8 @@ docker compose run --rm cbir search.py ../normalized/food_7.jpg --exclude-self -
 
 | Bước | Lệnh | Tác dụng | Thời gian* |
 |---|---|---|---|
-| 1. Phần 3 – trích rút và lưu trữ | `docker compose run --rm cbir build_index.py` | Trích 11 bộ thuộc tính cho 529 ảnh, học từ điển ORB, **ghi đè** `food_features.db` | ~5 phút |
-| 2. Phần 4 – đánh giá | `docker compose run --rm cbir evaluate.py` | Tái lập Bảng 2.10 từ `features.npz`; đánh giá 21 cấu hình trên CSDL mới; ghi mAP nhóm (trọng số) vào CSDL | ~1 phút |
+| 1. Phần 3 – trích rút và lưu trữ | `docker compose run --rm cbir build_index.py` | Trích 11 bộ thuộc tính cho 529 ảnh, học từ điển ORB, **ghi đè** `food_features.db` và `orb_codebook.npz` | ~5 phút |
+| 2. Phần 4 – đánh giá | `docker compose run --rm cbir evaluate.py` | Tái lập Bảng 2.10 từ `features.npz`; đánh giá 21 cấu hình trên CSDL mới; báo nếu cần cập nhật trọng số nhóm (`MAP_NHOM` trong `engine.py`) | ~1 phút |
 | 3. Hình minh họa | `docker compose run --rm cbir make_figures.py` | Sơ đồ khối, sơ đồ CSDL, 4 truy vấn demo, biểu đồ đánh giá | ~1 phút |
 | 4. Báo cáo Word | `docker compose run --rm cbir make_report.py` | Sinh lại báo cáo Phần 3–4 | vài giây |
 
@@ -96,14 +96,15 @@ python search.py ../anh_truy_van/vi_du_food_452_moi.jpg --loai food_452
 ├── anh_truy_van/                         ← đặt ảnh cần tìm vào đây
 └── cbir_system/
     ├── features.py        ← chuẩn hóa (1.2), tách vùng món (1.4), 11 bộ thuộc tính (2.3)
-    ├── database.py        ← CSDL SQLite: images, features (1.8) + tham_so
+    ├── database.py        ← CSDL SQLite 2 bảng: images, features (1.8)
     ├── build_index.py     ← Phần 3
     ├── engine.py          ← khoảng cách, ghép bộ thuộc tính, xếp hạng (2.6)
     ├── search.py          ← tìm 5 ảnh giống nhất (dòng lệnh)
     ├── evaluate.py        ← đánh giá 21 cấu hình; tái lập Bảng 2.10
     ├── make_figures.py, make_report.py, build_report_content.py
-    ├── food_features.db
-    └── output/            ← queries/, figures/, *.csv, eval_report.json
+    ├── food_features.db   ← CSDL: thông tin ảnh và vector thuộc tính
+    ├── orb_codebook.npz   ← từ điển ORB + IDF (tệp mô hình, để tính D1 cho ảnh truy vấn)
+    └── output/            ← queries/, figures/, *.csv, eval_report.json, build_info.json
 ```
 
 ## 5. Giới hạn

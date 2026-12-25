@@ -11,7 +11,7 @@ from pathlib import Path
 
 import features as F
 from database import FeatureDB
-from engine import CONFIGS, DEFAULT_CONFIG
+from engine import CONFIGS, DEFAULT_CONFIG, corpus_stats
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -44,9 +44,8 @@ def build(R, vn, pct):
     n_img, n_fb, fr_mean, vb_mean, ed_mean = q1(
         "select count(*), sum(mask_fallback), avg(food_ratio), avg(vanh_bat), avg(edge_density) from images")
     n_feat = q1("select count(*) from features")[0]
-    n_par = q1("select count(*) from tham_so")[0]
     so_anh_mon = lambda m: q1("select count(*) from images where ten_mon=?", (m,))[0]  # noqa: E731
-    info_db = db.get_json("thong_tin")
+    info_db = json.load(open(OUT / "build_info.json", encoding="utf-8"))
     size_mb = DB_PATH.stat().st_size / 1e6
     res, old = REP["ket_qua"], REP["ket_qua_bao_cao_1"]
     gt = REP["giao_thuc"]
@@ -172,21 +171,23 @@ def build(R, vn, pct):
 
     R.p("3.5. Lưu trữ thuộc tính trong cơ sở dữ liệu", "Heading 2")
     R.p(f"Thuộc tính được lưu trong CSDL SQLite cbir_system/food_features.db ({vn(size_mb, 1)} MB). Như mục "
-        "1.8, CSDL có hai bảng chính là images và features; ngoài ra có bảng tham_so lưu các tham số "
-        "cần dùng lại khi xử lý ảnh truy vấn (Hình 1).")
+        "1.8, CSDL gồm hai bảng: images lưu thông tin ảnh và features lưu các vector thuộc tính "
+        "(Hình 1).")
     R.figure(FIG / "so_do_csdl.png", "Lược đồ cơ sở dữ liệu food_features.db.", 15.5)
     R.p("Hình 2 trình bày chi tiết lược đồ ở hai mức. Ở mức khái niệm (ERD), mỗi ảnh có nhiều vector "
         "thuộc tính; vector thuộc tính là thực thể yếu, được xác định bởi id của ảnh và tên bộ thuộc "
         "tính (feature). Ở mức quan hệ (ERM), liên kết 1 – N này trở thành khóa ngoại features.id tham "
-        "chiếu images.id, và khóa chính của bảng features là cặp (id, feature). Bảng tham_so độc lập, "
-        "không liên kết với hai bảng còn lại.")
+        "chiếu images.id, và khóa chính của bảng features là cặp (id, feature).")
     R.figure(FIG / "so_do_erd_erm.png", "Mô hình thực thể – liên kết (ERD) và mô hình quan hệ (ERM) của "
              "cơ sở dữ liệu.", 16.5)
     R.table(["Bảng", "Số bản ghi", "Nội dung"], [
         ["images", n_img, "Mỗi dòng là một ảnh: id, đường dẫn tệp gốc và tệp chuẩn hóa, các trường nhãn (ten_mon, nhom_mon, do_dung, co_nuoc, clip_conf), các chỉ số kiểm định bố cục (cx, cy, r, roundness, offset, radius_ratio, status, reasons) và các thuộc tính mô tả cấp cao (brightness, saturation, mau_chu_dao, mau_phu, food_ratio, edge_density, glcm_homogeneity, vanh_bat)"],
         ["features", vn(n_feat, 0), f"Vector thuộc tính của từng ảnh theo từng bộ: id, feature, metric, dim, vector (BLOB float32); {n_img} ảnh × 11 bộ. Có thể nạp riêng từng loại thuộc tính mà không cần nạp toàn bộ"],
-        ["tham_so", n_par, "Từ điển 200 từ thị giác ORB và trọng số IDF (cho D1); trung bình và độ lệch chuẩn dùng chuẩn hóa z-score; trung vị khoảng cách của từng bộ; mAP từng nhóm dùng để tính trọng số"],
     ], [1.6, 1.4, 7.0], caption="Các bảng trong cơ sở dữ liệu.", bold_first_col=True, font_size=8.5)
+    R.p("CSDL không lưu các giá trị suy ra được từ vector: trung bình, độ lệch chuẩn (z-score) và trung vị "
+        "khoảng cách của từng bộ được tính lại từ bảng features mỗi khi hệ thống khởi động. Từ điển 200 từ "
+        "thị giác ORB và IDF, cần để tính D1 cho ảnh truy vấn, là mô hình học một lần từ kho ảnh và được lưu "
+        "ở tệp orb_codebook.npz, tương tự tệp trọng số của ResNet-50.")
     R.p("Một số câu truy vấn SQL minh họa:", "Normal")
     R.code("""-- số ảnh của các món nhiều ảnh nhất
 SELECT ten_mon, COUNT(*) AS so_anh FROM images GROUP BY ten_mon ORDER BY so_anh DESC LIMIT 3;
@@ -237,12 +238,12 @@ WHERE f.feature = 'B1_glcm' AND i.ten_mon = 'chao';""")
         ["K2 Tách vùng món", "Mặt nạ theo tương phản màu và kết cấu với vành (mục 3.3)", "ảnh 840², (cx, cy, r) → mặt nạ, food_ratio, vanh_bat"],
         ["K3 Trích A1–C2", "9 bộ thuộc tính thủ công trên vùng món và mô tả ORB", "ảnh, mặt nạ → 9 vector, mô tả ORB"],
         ["K4 Trích D1, E1", "Từ điển 200 từ + IDF → D1; ResNet-50 → E1", "mô tả ORB của kho, ảnh → D1, E1"],
-        ["K5 Tham số", "Trung bình, độ lệch chuẩn (z-score); trung vị khoảng cách từng bộ", "ma trận 529 × số chiều → bảng tham_so"],
-        ["CSDL", "Lưu bảng images, features, tham_so (mục 3.5)", "—"],
+        ["K5 Đóng gói", "Chuyển 11 vector của mỗi ảnh sang float32 dạng BLOB và ghi vào CSDL", "11 vector → 11 dòng của bảng features"],
+        ["CSDL", "Lưu bảng images và features (mục 3.5)", "—"],
         ["T1 Ảnh mới", "Ảnh món ăn bất kỳ do người dùng đưa vào", "tệp ảnh"],
         ["T2 Chuẩn hóa", "Hough, kiểm định bố cục, cắt vuông ngoại tiếp, 840² (mục 3.2)", "ảnh h × w → ảnh 840², chỉ số bố cục"],
-        ["T3 Trích thuộc tính", "Giống K2–K4, dùng từ điển và IDF lưu trong CSDL", f"ảnh 840² → 11 vector, {vn(dims, 0)} giá trị"],
-        ["T4 Khoảng cách", "Khoảng cách từng bộ tới 529 ảnh: χ², Euclid (z-score), cosine", "11 × 529 khoảng cách"],
+        ["T3 Trích thuộc tính", "Giống K2–K4, dùng từ điển và IDF trong orb_codebook.npz", f"ảnh 840² → 11 vector, {vn(dims, 0)} giá trị"],
+        ["T4 Khoảng cách", "Khoảng cách từng bộ tới toàn bộ 529 ảnh: χ², Euclid (z-score), cosine", "11 × 529 khoảng cách"],
         ["T5 Ghép thuộc tính", "Chia trung vị, trung bình theo nhóm, ghép các nhóm theo cấu hình", "529 khoảng cách tổng hợp D"],
         ["T6 Xếp hạng", "Sắp xếp D tăng dần (độ tương đồng giảm dần), lấy 5 ảnh đầu", "5 ảnh, tên món, D"],
     ], [2.0, 4.4, 3.6], caption="Chức năng và dữ liệu vào/ra của từng khối.", bold_first_col=True,
@@ -250,7 +251,7 @@ WHERE f.feature = 'B1_glcm' AND i.ten_mon = 'chao';""")
     R.p("Quy trình sử dụng hệ thống:", "Normal").runs[0].bold = True
     for i, (a, b) in enumerate([
         ("Lập cơ sở dữ liệu (một lần): ", "chạy python build_index.py để trích rút và lưu thuộc tính của 529 ảnh."),
-        ("Đánh giá: ", "chạy python evaluate.py để đo kết quả tìm kiếm của 21 cấu hình và lưu mAP từng nhóm vào CSDL (dùng tính trọng số)."),
+        ("Đánh giá: ", "chạy python evaluate.py để đo kết quả tìm kiếm của 21 cấu hình và mAP từng nhóm (dùng làm trọng số nhóm trong engine.py)."),
         ("Tìm kiếm: ", "chạy python search.py anh_mon_an.jpg; chương trình in ra 5 ảnh giống nhất, lưu hình <tên>_top5.png và tệp <tên>_top5.json chứa toàn bộ giá trị trung gian. Tùy chọn --config cho phép chọn một trong 21 cấu hình của Bảng 2.10."),
     ], 1):
         R.bullet(b, f"Bước {i}. {a}")
@@ -294,7 +295,7 @@ WHERE f.feature = 'B1_glcm' AND i.ten_mon = 'chao';""")
              "Kết quả trung gian khối T1–T3: chuẩn hóa, vùng món ăn và giá trị 11 bộ thuộc tính của ảnh truy vấn.",
              17.0)
     top1 = d0["top5"][0]
-    med = {n: float(db.get_array(f"trung_vi:{n}")[0]) for n in F.FEATURE_NAMES}
+    med = {n: corpus_stats(n, db.matrix(n))[2] for n in F.FEATURE_NAMES}
     rows = []
     for n in F.FEATURE_NAMES:
         c = top1["chi_tiet"][n]
@@ -396,7 +397,7 @@ WHERE f.feature = 'B1_glcm' AND i.ten_mon = 'chao';""")
     R.p("KẾT LUẬN", "Heading 1")
     R.p("Các kết quả đã đạt được", "Heading 2")
     R.bullet(f"Cài đặt thuật toán trích rút 11 bộ thuộc tính ({vn(dims, 0)} chiều), áp dụng cho {n_img} ảnh và lưu "
-             f"vào CSDL SQLite gồm bảng images, features và bảng tham số ({vn(n_feat, 0)} vector, {vn(size_mb, 1)} MB).")
+             f"vào CSDL SQLite gồm hai bảng images và features ({vn(n_feat, 0)} vector, {vn(size_mb, 1)} MB).")
     R.bullet("Xây dựng hệ thống nhận ảnh món ăn bất kỳ, tự chuẩn hóa bố cục, tách vùng món ăn, trích rút "
              f"thuộc tính, so khớp với CSDL và trả về 5 ảnh giống nhất trong khoảng {vn(tm['tong_ms'] / 1000, 1)} giây.")
     R.bullet("Trình bày đầy đủ sơ đồ khối, quy trình, kết quả trung gian của từng bước và đánh giá trên 21 "

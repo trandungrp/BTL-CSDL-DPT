@@ -412,6 +412,16 @@ def train_codebook(all_des: list[np.ndarray], k: int = 200, seed: int = 0) -> np
     return km.cluster_centers_.astype(np.float32)
 
 
+def save_codebook(path, codebook: np.ndarray, idf: np.ndarray):
+    """Lưu từ điển ORB và IDF thành tệp mô hình (dùng để tính D1 cho ảnh truy vấn)."""
+    np.savez_compressed(path, codebook=codebook.astype(np.float32), idf=idf.astype(np.float32))
+
+
+def load_codebook(path) -> tuple[np.ndarray, np.ndarray]:
+    with np.load(path) as z:
+        return z["codebook"].astype(np.float32), z["idf"].astype(np.float64)
+
+
 def bovw_counts(des: np.ndarray, codebook: np.ndarray) -> np.ndarray:
     """Gán mỗi mô tả vào từ gần nhất (khoảng cách Hamming) và đếm tần suất."""
     k = codebook.shape[0]

@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import features as F  # noqa: E402
 from database import FeatureDB  # noqa: E402
-from engine import (CHANCE, CONFIGS, config_distance, group_weights, median_pair,  # noqa: E402
+from engine import (CHANCE, CONFIGS, MAP_NHOM, config_distance, group_weights, median_pair,  # noqa: E402
                     pairwise, transform)
 
 ROOT = HERE.parent
@@ -157,8 +157,9 @@ def main():
     nd = normalized_distances(mats)
     res, map_nhom, w = ablation(nd, sub, y[sub])
     save_table(OUT / "danh_gia_21_cau_hinh.csv", res)
-    db.put_json("map_nhom", map_nhom, "mAP từng nhóm đo bằng evaluate.py trên CSDL Phần 3")
-    db.commit()
+    if any(abs(map_nhom[g] - MAP_NHOM[g]) > 5e-4 for g in "ABCD"):
+        print("Lưu ý: mAP nhóm đã thay đổi, hãy cập nhật MAP_NHOM trong engine.py thành",
+              {g: round(v, 5) for g, v in map_nhom.items()}, flush=True)
     info = information_value(mats, sub, y[sub])
     for n in info:
         info[n]["mAP"] = res[n]["mAP"]

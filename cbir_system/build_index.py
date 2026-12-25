@@ -9,13 +9,14 @@ Các bước:
      9 bộ thủ công A1–C2 cùng các mô tả ORB (song song nhiều tiến trình).
   2. Học từ điển 200 từ thị giác từ mô tả ORB của cả kho, tính IDF, lập vector D1 TF-IDF.
   3. Trích vector ResNet-50 (E1) theo lô.
-  4. Ghi bảng images và features; ghi bảng tham_so: từ điển ORB, IDF, z-score của các bộ
-     dùng Euclid, trung vị khoảng cách cặp của từng bộ, mAP nhóm ban đầu (Bảng 2.10).
+  4. Ghi bảng images và features vào CSDL; lưu từ điển ORB + IDF vào orb_codebook.npz
+     (cần để tính D1 cho ảnh truy vấn) và thời gian chạy vào output/build_info.json.
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import sys
 import time
@@ -28,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import features as F  # noqa: E402
 from database import FeatureDB  # noqa: E402
-from engine import MAP_NHOM_BAO_CAO_1, median_pair, pairwise, transform  # noqa: E402
+from engine import CODEBOOK_PATH  # noqa: E402
 
 ROOT = HERE.parent
 
@@ -48,6 +49,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--images", default=str(ROOT / "normalized"))
     ap.add_argument("--db", default=str(HERE / "food_features.db"))
+    ap.add_argument("--codebook", default=str(CODEBOOK_PATH))
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     args = ap.parse_args()
 
@@ -101,25 +103,14 @@ def main():
             db.put_feature(iid, n, F.FEATURE_METRIC[n], feats[n])
     db.commit()
 
-    db.put_array("orb_codebook", codebook, "Từ điển 200 từ thị giác ORB (200 × 256 bit)")
-    db.put_array("orb_idf", idf, "IDF của 200 từ: log((1+N)/(1+df)) + 1")
-    for n in F.FEATURE_NAMES:
-        X = db.matrix(n, ids)
-        zm = zs = None
-        if F.FEATURE_METRIC[n] == "euclid":
-            zm, zs = X.mean(0), X.std(0)
-            db.put_array(f"zscore_mean:{n}", zm, "trung bình từng chiều (z-score)")
-            db.put_array(f"zscore_std:{n}", zs, "độ lệch chuẩn từng chiều (z-score)")
-        med = median_pair(pairwise(n, transform(n, X, zm, zs)))
-        db.put_array(f"trung_vi:{n}", [med], "trung vị khoảng cách mọi cặp ảnh trong CSDL")
-    db.put_json("map_nhom", MAP_NHOM_BAO_CAO_1,
-                "mAP từng nhóm dùng tính trọng số (mặc định: Bảng 2.10; evaluate.py ghi đè)")
-    db.put_json("thong_tin", {"so_anh": len(ids), "tong_so_chieu": sum(F.FEATURE_DIM.values()),
-                              "ngay_tao": time.strftime("%Y-%m-%d %H:%M:%S"),
-                              "thoi_gian_s": {"A1_C2_ORB": round(t1 - t0, 1),
-                                              "tu_dien_D1": round(t2 - t1, 1),
-                                              "E1": round(t3 - t2, 1)}})
-    db.commit()
+    F.save_codebook(args.codebook, codebook, idf)
+    out = HERE / "output"
+    out.mkdir(exist_ok=True)
+    with open(out / "build_info.json", "w", encoding="utf-8") as f:
+        json.dump({"so_anh": len(ids), "tong_so_chieu": sum(F.FEATURE_DIM.values()),
+                   "ngay_tao": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "thoi_gian_s": {"A1_C2_ORB": round(t1 - t0, 1), "tu_dien_D1": round(t2 - t1, 1),
+                                   "E1": round(t3 - t2, 1)}}, f, ensure_ascii=False, indent=1)
     print(f"Hoàn tất {time.time() - t0:.0f}s (A–C+ORB {t1 - t0:.0f}s, D1 {t2 - t1:.0f}s, "
           f"E1 {t3 - t2:.0f}s); CSDL {os.path.getsize(args.db) / 1e6:.1f} MB")
 
